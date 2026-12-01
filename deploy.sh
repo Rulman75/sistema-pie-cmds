@@ -16,8 +16,9 @@ if [ "$LOCAL" != "$REMOTE" ]; then
   chmod +x "$APP_DIR/deploy.sh" "$APP_DIR/deploy-produccion/instalar-dmz.sh"
   (cd "$APP_DIR/backend" && npm ci --quiet && npx prisma generate)
   (cd "$APP_DIR/frontend" && npm ci --quiet && npm run build)
+  cd "$APP_DIR/backend"
   pm2 delete pie-cmds-api 2>/dev/null || true
-  pm2 start npm --name "pie-cmds-api" --cwd "$APP_DIR/backend" -- run start
+  pm2 start src/server.ts --name "pie-cmds-api" --cwd "$APP_DIR/backend" --interpreter "$APP_DIR/backend/node_modules/.bin/tsx"
   pm2 save
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] Actualización completada."
 fi
