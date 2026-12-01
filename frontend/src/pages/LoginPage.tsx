@@ -1,6 +1,18 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Lock, User, AlertCircle, Users, KeyRound, CheckCircle2, X, Clock } from 'lucide-react';
+import {
+  ShieldCheck,
+  Lock,
+  User,
+  AlertCircle,
+  Users,
+  KeyRound,
+  CheckCircle2,
+  X,
+  Clock,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api';
 
@@ -20,6 +32,7 @@ export const LoginPage: React.FC = () => {
 
   const [rut, setRut] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -38,9 +51,13 @@ export const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!rut.trim() || !password.trim()) {
+      setError('Por favor, ingrese su RUT profesional y contraseña.');
+      return;
+    }
     setSubmitting(true);
     try {
-      await login(rut, password);
+      await login(rut.trim(), password);
       navigate('/');
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
@@ -109,35 +126,48 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#014873] via-[#016098] to-[#023859] flex items-center justify-center p-4">
-      <div className="w-full max-w-4xl grid md:grid-cols-2 bg-white rounded-2xl shadow-2xl overflow-hidden">
-        <div className="p-8 md:p-10 bg-[#016098] text-white flex flex-col justify-center items-center text-center">
-          <div className="flex flex-col items-center">
+    <div className="min-h-screen bg-[#f4f7f6] flex flex-col justify-center items-center p-4">
+      <div className="max-w-4xl w-full bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row border border-gray-100">
+        {/* Lado Izquierdo: Identidad Corporativa CMDS */}
+        <div className="md:w-1/2 bg-[#016098] text-white p-10 flex flex-col justify-between items-center text-center relative overflow-hidden">
+          <div className="absolute -top-20 -left-20 w-64 h-64 rounded-full bg-white opacity-5"></div>
+          <div className="absolute -bottom-20 -right-20 w-80 h-80 rounded-full bg-[#39BABD] opacity-20"></div>
+
+          <div className="z-10 mt-4">
             <img
               src="/logo.png"
               alt="Logo CMDS"
-              className="w-44 h-auto bg-white p-4 rounded-2xl shadow-lg mb-6"
+              className="w-36 h-auto mx-auto mb-5 bg-white p-3 rounded-xl shadow-md"
               onError={(e) => {
                 (e.target as HTMLImageElement).style.display = 'none';
               }}
             />
-            <span className="inline-block px-3 py-1 rounded-full bg-[#39BABD] text-white text-[11px] font-extrabold uppercase tracking-wider mb-2">
+            <h1 className="text-3xl font-extrabold tracking-tight mb-1 text-white">CMDS</h1>
+            <h2 className="text-base font-medium text-blue-100">
+              Corporación Municipal de Desarrollo Social
+            </h2>
+          </div>
+
+          <div className="z-10 my-6 space-y-3">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#39BABD]/25 border border-[#39BABD]/40 text-xs font-bold text-white">
+              <ShieldCheck className="w-4 h-4 text-white" />
               Dirección de Educación CMDS
-            </span>
-            <p className="text-xs text-blue-100 mb-3">Corporación Municipal de Desarrollo Social</p>
-            <h1 className="text-3xl font-bold leading-tight">
+            </div>
+            <p className="text-xl text-white leading-snug font-extrabold tracking-wide">
               Plataforma Colaborativa PIE
-            </h1>
-            <span className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-white/10 text-blue-100 border border-white/20">
-              Versión {__APP_VERSION__}
-            </span>
+            </p>
+            <div className="pt-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/15 text-blue-50 border border-white/20 shadow-sm tracking-wide">
+                Versión {__APP_VERSION__}
+              </span>
+            </div>
           </div>
 
           {import.meta.env.DEV && (
-            <div className="bg-[#024a8d] rounded-xl p-4 border border-white/15 mt-6 w-full text-left">
-              <div className="flex items-center gap-2 text-xs font-semibold text-blue-100 mb-2">
-                <Users className="w-4 h-4 text-[#39BABD]" />
-                Perfiles demostrativos locales (clave: <code className="text-white">Cmds2026!</code>)
+            <div className="z-10 bg-[#024a8d] rounded-xl p-3 border border-white/15 mb-4 w-full text-left">
+              <div className="flex items-center gap-2 text-[11px] font-semibold text-blue-100 mb-2">
+                <Users className="w-3.5 h-3.5 text-[#39BABD]" />
+                Perfiles demo locales (clave: <code className="text-white">Cmds2026!</code>)
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {PERFILES_DEMO.map((p) => (
@@ -148,23 +178,23 @@ export const LoginPage: React.FC = () => {
                       setRut(p.rut);
                       setPassword('Cmds2026!');
                     }}
-                    className="text-left p-2 rounded-lg bg-[#016098]/70 hover:bg-[#39BABD] transition cursor-pointer border border-white/10"
+                    className="text-left p-1.5 rounded-lg bg-[#016098]/70 hover:bg-[#39BABD] transition cursor-pointer border border-white/10"
                   >
-                    <p className="text-[11px] font-semibold text-white truncate">{p.label}</p>
-                    <p className="text-[10px] text-blue-100 truncate">{p.rol}</p>
+                    <p className="text-[10px] font-semibold text-white truncate">{p.label}</p>
+                    <p className="text-[9px] text-blue-100 truncate">{p.rol}</p>
                   </button>
                 ))}
               </div>
             </div>
           )}
+
+          <div className="z-10 text-[11px] text-blue-200 space-y-1">
+            <div>&copy; {new Date().getFullYear()} CMDS Antofagasta — Unidad de Tecnologías de la Información (TI).</div>
+          </div>
         </div>
 
-        <div className="p-8 md:p-10 flex flex-col justify-center">
-          <h2 className="text-2xl font-bold text-[#016098] mb-1">Iniciar Sesión</h2>
-          <p className="text-sm text-slate-500 mb-6">
-            Ingresa con tu RUT institucional de profesional PIE o docente CMDS.
-          </p>
-
+        {/* Lado Derecho: Formulario de Acceso Seguro */}
+        <div className="md:w-1/2 p-8 md:p-11 flex flex-col justify-center bg-white">
           {closedByInactivity && (
             <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
               <Clock className="w-4 h-4 shrink-0 text-amber-600" />
@@ -173,53 +203,76 @@ export const LoginPage: React.FC = () => {
           )}
 
           {error && (
-            <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              {error}
+            <div className="mb-5 bg-[#EB567F]/10 border-l-4 border-[#EB567F] p-3.5 rounded-md flex items-start gap-2.5">
+              <AlertCircle className="w-5 h-5 text-[#EB567F] shrink-0 mt-0.5" />
+              <p className="text-xs text-[#EB567F] font-semibold leading-relaxed">{error}</p>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">RUT Profesional</label>
+              <label className="block text-xs font-bold uppercase text-[#1e293b] mb-1.5" htmlFor="rut">
+                RUT Profesional
+              </label>
               <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                  <User className="h-4 w-4 text-gray-400" />
+                </div>
                 <input
+                  id="rut"
                   type="text"
-                  required
+                  autoComplete="username"
                   value={rut}
                   onChange={(e) => setRut(e.target.value)}
+                  className="pl-10 w-full px-4 py-2.5 bg-[#f8fafc] border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#016098] focus:bg-white transition-colors text-sm text-[#1e293b]"
                   placeholder="Ej: 12.222.222-2"
-                  className="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#016098]"
+                  disabled={submitting}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Contraseña</label>
+              <label className="block text-xs font-bold uppercase text-[#1e293b] mb-1.5" htmlFor="password">
+                Contraseña Segura
+              </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                  <Lock className="h-4 w-4 text-gray-400" />
+                </div>
                 <input
-                  type="password"
-                  required
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#016098]"
+                  className="pl-10 pr-10 w-full px-4 py-2.5 bg-[#f8fafc] border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#016098] focus:bg-white transition-colors text-sm text-[#1e293b]"
+                  placeholder="••••••••••••"
+                  disabled={submitting}
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-[#016098] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#016098] hover:bg-[#024a8d] text-white font-semibold text-sm transition disabled:opacity-60 cursor-pointer shadow"
-            >
-              {submitting ? 'Ingresando...' : 'Acceder a la Plataforma PIE'}
-            </button>
+            <div className="pt-1">
+              <button
+                type="submit"
+                disabled={submitting}
+                className={`w-full py-3 px-4 bg-[#016098] hover:bg-[#024a8d] text-white font-bold rounded-lg shadow-md hover:shadow-lg transition duration-200 flex justify-center items-center text-sm cursor-pointer ${
+                  submitting ? 'opacity-70 cursor-not-allowed' : ''
+                }`}
+              >
+                {submitting ? 'Verificando credenciales...' : 'Iniciar Sesión'}
+              </button>
+            </div>
           </form>
 
-          <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="mt-6 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs">
             <button
               type="button"
               onClick={openRecover}
@@ -227,7 +280,9 @@ export const LoginPage: React.FC = () => {
             >
               <KeyRound className="w-3.5 h-3.5" /> ¿Olvidaste tu contraseña?
             </button>
-            <span className="text-slate-400">Soporte: <a href="mailto:soporte.pie@cmds.cl" className="text-[#016098] hover:underline">soporte.pie@cmds.cl</a></span>
+            <span className="text-slate-400">
+              Soporte: <a href="mailto:soporte.pie@cmds.cl" className="text-[#016098] hover:underline">soporte.pie@cmds.cl</a>
+            </span>
           </div>
         </div>
       </div>
