@@ -128,6 +128,9 @@ export const LoginPage: React.FC = () => {
             <h1 className="text-3xl font-bold leading-tight">
               Plataforma Colaborativa PIE
             </h1>
+            <span className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-white/10 text-blue-100 border border-white/20">
+              Versión {__APP_VERSION__}
+            </span>
           </div>
 
           {import.meta.env.DEV && (
