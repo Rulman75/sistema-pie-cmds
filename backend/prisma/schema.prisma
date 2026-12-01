@@ -1,0 +1,513 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RolUsuario {
+  ADMIN_CMDS
+  COORDINADOR_PIE
+  ESPECIALISTA
+  DOCENTE_AULA
+  DIRECCION
+}
+
+enum EspecialidadPIE {
+  EDUCADOR_DIFERENCIAL
+  PSICOPEDAGOGO
+  PSICOLOGO
+  FONOAUDIOLOGO
+  TERAPEUTA_OCUPACIONAL
+  KINESIOLOGO
+  TRABAJADOR_SOCIAL
+  DOCENTE_AULA_REGULAR
+  COORDINACION_PIE
+  GESTION_DIRECTIVA
+}
+
+enum TipoNEE {
+  NEET
+  NEEP
+}
+
+enum CodigoDiagnosticoD170 {
+  TL              // NEET: Trastorno del Lenguaje
+  DEA             // NEET: Dificultades Específicas del Aprendizaje
+  TDA             // NEET: Trastorno de Déficit Atencional con o sin Hiperactividad
+  FIL_NEET        // NEET: Capacidad intelectual y funcionamiento adaptativo (NEET)
+  DI_NEEP         // NEEP: Capacidad intelectual y funcionamiento adaptativo (NEEP)
+  DISC_MOTORA     // NEEP: Discapacidad Motora
+  DISC_VISUAL     // NEEP: Discapacidad Visual
+  DISC_AUDITIVA   // NEEP: Discapacidad Auditiva
+  DISC_MULTIPLE   // NEEP: Discapacidad Múltiple
+  TEA             // NEEP: Trastorno del Espectro Autista (Ley 21.545)
+  DISFASIA_SEVERA // NEEP: Disfasia Severa o Trastorno Complejo o Central del Lenguaje
+}
+
+enum EstadoExpediente {
+  INGRESO
+  ACTIVO
+  EN_CIERRE
+  EGRESADO
+  TRASLADADO
+}
+
+enum EstadoBloque {
+  PENDIENTE
+  BORRADOR
+  COMPLETADO
+  REVISADO
+}
+
+enum MotivoEvaluacion {
+  INGRESO
+  REEVALUACION
+  OTRO
+}
+
+enum DecisionCierrePIE {
+  PENDIENTE
+  CONTINUA_PIE
+  EGRESA_PIE
+  CAMBIO_DIAGNOSTICO
+}
+
+enum CategoriaAdjunto {
+  AUTORIZACION_FAMILIA
+  PODER_SIMPLE
+  ANAMNESIS
+  EVALUACION_SALUD
+  INFORME_MEDICO
+  INFORME_ESPECIALISTA
+  CERTIFICADO_NACIMIENTO
+  OTRO
+}
+
+model Establecimiento {
+  id          Int      @id @default(autoincrement())
+  codigo      String   @unique // Ej: D-75, A-16
+  rbd         String?
+  nombre      String
+  tipo        String   @default("ESCUELA") // LICEO, ESCUELA, PARVULOS, DIFERENCIAL
+  direccion   String?
+  telefono    String?
+  email       String?
+  director    String?
+  esJec       Boolean  @default(true)
+  activo      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  usuarios    UsuarioEstablecimiento[]
+  estudiantes Estudiante[]
+  expedientes ExpedienteAnual[]
+}
+
+model Usuario {
+  id                         Int              @id @default(autoincrement())
+  rut                        String           @unique // Sin puntos ni guion, ej: 123456789 o 12345678K
+  nombreIdentidad            String
+  nombreSocial               String?
+  email                      String?
+  telefono                   String?
+  passwordHash               String
+  mustChangePassword         Boolean          @default(false)
+  rol                        RolUsuario       @default(ESPECIALISTA)
+  especialidad               EspecialidadPIE  @default(EDUCADOR_DIFERENCIAL)
+  profesionTitulo            String?          // Ej: "Profesora de Educación Diferencial"
+  numeroRegistroMineduc      String?          // N° Registro SECREDUC/MINEDUC
+  firmaImagenArchivo         String?          // Firma digitalizada PNG opcional
+  accesoTodosEstablecimientos Boolean         @default(false) // true = Transversal (todos los establecimientos)
+  activo                     Boolean          @default(true)
+  intentosFallidos           Int              @default(0)
+  bloqueadoHasta             DateTime?
+  ultimoAcceso               DateTime?
+  resetOtpHash               String?
+  resetOtpExpira             DateTime?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  establecimientos       UsuarioEstablecimiento[]
+  asignacionesExpediente AsignacionEquipo[]
+  informesPsicoEspec     InformePsicopedagogico[] @relation("EspecialistaInforme")
+  informesPsicoDocente   InformePsicopedagogico[] @relation("DocentePauta")
+  informesFamiliaEntrega InformeFamilia[]         @relation("ProfesionalEntrega")
+  adjuntosSubidos        DocumentoAdjunto[]
+  bitacoras              BitacoraIntervencion[]
+  evaluacionesPruebas    EvaluacionPrueba[]
+  bitacorasDec           BitacoraDec[]
+  redaccionesPropias     RedaccionPersonalizada[]
+  actasEntrevista        ActaEntrevistaApoderado[]
+  auditorias             AuditoriaCambio[]
+  auditoriasAcceso       AuditoriaAcceso[]
+}
+
+model UsuarioEstablecimiento {
+  id                Int             @id @default(autoincrement())
+  usuarioId         Int
+  establecimientoId Int
+  esCoordinador     Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+
+  usuario           Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  establecimiento   Establecimiento @relation(fields: [establecimientoId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, establecimientoId])
+}
+
+model Estudiante {
+  id                 Int             @id @default(autoincrement())
+  rutOipe            String          @unique
+  nombreIdentidad    String
+  nombreSocial       String?
+  fechaNacimiento    DateTime
+  establecimientoId  Int
+  cursoActual        String
+  apoderadoJson      Json?           // { nombreIdentidad, nombreSocial, rut, telefono, email, relacion }
+  activo             Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  establecimiento    Establecimiento @relation(fields: [establecimientoId], references: [id])
+  expedientes        ExpedienteAnual[]
+}
+
+model ExpedienteAnual {
+  id                      Int                   @id @default(autoincrement())
+  estudianteId            Int
+  establecimientoId       Int
+  anioEscolar             Int                   @default(2026)
+  cursoNivel              String
+  tipoNee                 TipoNEE
+  codigoDiagnostico       CodigoDiagnosticoD170
+  diagnosticoSinSiglas    String
+  fechaEmisionDiagnostico DateTime?
+  fechaVencimientoDiag    DateTime?
+  estadoProceso           EstadoExpediente      @default(ACTIVO)
+  checklistJson           Json                  @default("{}")
+  observacionesGenerales  String?
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+
+  estudiante              Estudiante                 @relation(fields: [estudianteId], references: [id], onDelete: Cascade)
+  establecimiento         Establecimiento            @relation(fields: [establecimientoId], references: [id])
+  equipoAsignado          AsignacionEquipo[]
+  informePsicopedagogico  InformePsicopedagogico?
+  informeFamilia          InformeFamilia?
+  formularioReevaluacion  FormularioUnicoReevaluacion?
+  planApoyoIndividual      PlanApoyoIndividual?
+  planAdecuacionCurricular PlanAdecuacionCurricular?
+  planPaec                 PlanPaec?
+  borradorFudei            BorradorFudei?
+  evaluacionesPruebas      EvaluacionPrueba[]
+  bitacorasDec             BitacoraDec[]
+  actasEntrevista          ActaEntrevistaApoderado[]
+  adjuntos                 DocumentoAdjunto[]
+  bitacoras                BitacoraIntervencion[]
+
+  @@unique([estudianteId, anioEscolar])
+}
+
+model AsignacionEquipo {
+  id           Int             @id @default(autoincrement())
+  expedienteId Int
+  usuarioId    Int
+  rolEnCaso    EspecialidadPIE
+  createdAt    DateTime        @default(now())
+
+  expediente   ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  usuario      Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([expedienteId, usuarioId])
+}
+
+model InformePsicopedagogico {
+  id                       Int              @id @default(autoincrement())
+  expedienteId             Int              @unique
+  codigoVerificacion       String           @unique
+  motivo                   MotivoEvaluacion @default(REEVALUACION)
+  motivoOtroDetalle        String?
+  fechaInforme             DateTime?
+
+  // Bloque A: Especialista (Educador Diferencial / Psicopedagogo)
+  estadoBloqueEspecialista EstadoBloque     @default(PENDIENTE)
+  especialistaId           Int?
+  instrumentosAplicados    Json             @default("[]") // Array de { nombre, fecha, resultado }
+  historiaEscolar          String           @default("")
+  analisisJson             Json             @default("{}") // { cognitivasComunicativas, socioemocionales, motorasAutonomia }
+  sintesisJson             Json             @default("{}") // { cognitivasComunicativas, socioemocionales, motorasAutonomia }
+  conclusion               String           @default("")
+  sugerenciasJson          Json             @default("{}") // { establecimiento, equipoAula, estudiante, familia, otros }
+
+  // Bloque B: Docente de Aula Regular (Pauta de Evaluación y Observación Pedagógica)
+  estadoBloqueDocente      EstadoBloque     @default(PENDIENTE)
+  docenteAulaId            Int?
+  fechaPautaDocente        DateTime?
+  pautaPedagogicaJson      Json             @default("{}") // 10 indicadores: "1" | "2" | "3" | "NO"
+  pautaSocialJson          Json             @default("{}") // 10 indicadores: "1" | "2" | "3" | "NO"
+  observacionesDocente     String           @default("")
+
+  version                  Int              @default(1)
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+
+  expediente               ExpedienteAnual  @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  especialista             Usuario?         @relation("EspecialistaInforme", fields: [especialistaId], references: [id])
+  docenteAula              Usuario?         @relation("DocentePauta", fields: [docenteAulaId], references: [id])
+}
+
+model InformeFamilia {
+  id                    Int              @id @default(autoincrement())
+  expedienteId          Int              @unique
+  codigoVerificacion    String           @unique
+  estado                EstadoBloque     @default(PENDIENTE)
+  motivo                MotivoEvaluacion @default(REEVALUACION)
+  fechaEntrega          DateTime?
+  profesionalEntregaId  Int?
+
+  // Persona que recibe
+  receptorJson          Json             @default("{}") // { nombreIdentidad, nombreSocial, rutPasaporte, telefono, email, relacion, esApoderadoTitular, esSuplentePoderSimple, enPresenciaDe }
+
+  // Resultados y apoyos
+  instrumentosAplicados String           @default("")
+  fechaInformePsico     DateTime?
+  diagnosticoSinSiglas  String           @default("")
+  ambitoPedagogicoJson  Json             @default("{}") // { fortalezas, necesidadesApoyo }
+  ambitoSocialJson      Json             @default("{}") // { fortalezas, necesidadesApoyo }
+  trabajoColaborativo   String           @default("")
+  apoyosHogar           String           @default("")
+  acuerdosCompromisos   String           @default("")
+  fechasEvaluacionJson  Json             @default("[]") // hasta 6 fechas
+
+  version               Int              @default(1)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  expediente            ExpedienteAnual  @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  profesionalEntrega    Usuario?         @relation("ProfesionalEntrega", fields: [profesionalEntregaId], references: [id])
+}
+
+model FormularioUnicoReevaluacion {
+  id                 Int                   @id @default(autoincrement())
+  expedienteId       Int                   @unique
+  codigoVerificacion String                @unique
+  tipoFormulario     CodigoDiagnosticoD170
+  estado             EstadoBloque          @default(PENDIENTE)
+  decisionFinal      DecisionCierrePIE     @default(PENDIENTE)
+  fechaCierre        DateTime?
+
+  // Motor dinámico colaborativo: cada clave es un sectionId con { estado, updatedBy, updatedByName, updatedAt, fields: {...} }
+  seccionesJson      Json                  @default("{}")
+  profesionalesJson  Json                  @default("[]") // Profesionales participantes en la reevaluación
+
+  version            Int                   @default(1)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  expediente         ExpedienteAnual       @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+}
+
+model DocumentoAdjunto {
+  id                Int              @id @default(autoincrement())
+  expedienteId      Int
+  categoria         CategoriaAdjunto
+  nombreOriginal    String
+  nombreArchivo     String
+  mimeType          String
+  tamanoBytes       Int
+  descripcion       String?
+  subidoPorId       Int
+  createdAt         DateTime         @default(now())
+
+  expediente        ExpedienteAnual  @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  subidoPor         Usuario          @relation(fields: [subidoPorId], references: [id])
+}
+
+model BitacoraIntervencion {
+  id             Int             @id @default(autoincrement())
+  expedienteId   Int
+  profesionalId  Int
+  fecha          DateTime        @default(now())
+  modalidad      String          // AULA_COMUN, AULA_RECURSOS, ENTREVISTA_FAMILIA, COORDINACION, EVALUACION
+  objetivo       String
+  observaciones  String
+  createdAt      DateTime        @default(now())
+
+  expediente     ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  profesional    Usuario         @relation(fields: [profesionalId], references: [id])
+}
+
+model AuditoriaCambio {
+  id            Int      @id @default(autoincrement())
+  expedienteId  Int?
+  entidad       String
+  entidadId     Int
+  seccion       String?
+  usuarioId     Int
+  accion        String
+  resumenCambio String
+  createdAt     DateTime @default(now())
+
+  usuario       Usuario  @relation(fields: [usuarioId], references: [id])
+}
+
+model PlanApoyoIndividual {
+  id                       Int             @id @default(autoincrement())
+  expedienteId             Int             @unique
+  codigoVerificacion       String          @unique
+  estado                   EstadoBloque    @default(PENDIENTE)
+  fechaElaboracion         DateTime?
+  fechaRevision            DateTime?
+  fortalezasEstudiante     String          @default("")
+  barrerasAprendizaje      String          @default("")
+  apoyosAulaComun          String          @default("")
+  apoyosAulaRecursos       String          @default("")
+  estrategiasDuaJson       Json            @default("{}") // { representacion, expresion, compromiso }
+  apoyosEspecialistasJson  Json            @default("[]") // [{ especialidad, profesional, horasSemanales, modalidad, objetivos }]
+  seguimientoTrimestralJson Json           @default("[]") // [{ periodo, fecha, nivelAvance, observaciones }]
+  version                  Int             @default(1)
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+
+  expediente               ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+}
+
+model PlanAdecuacionCurricular {
+  id                   Int             @id @default(autoincrement())
+  expedienteId         Int             @unique
+  codigoVerificacion   String          @unique
+  estado               EstadoBloque    @default(PENDIENTE)
+  tipoAdecuacion       String          @default("ACCESO") // ACCESO | OBJETIVOS_APRENDIZAJE | MIXTA
+  fechaElaboracion     DateTime?
+  criteriosAccesoJson  Json            @default("{}") // { presentacion, respuesta, entorno, tiempoHorario }
+  asignaturasOaJson    Json            @default("[]") // [{ asignatura, oaOriginal, oaAdecuado, tipoAjuste, estrategias, evaluacion, logro }]
+  criteriosPromocion   String          @default("")
+  participacionFamilia String          @default("")
+  version              Int             @default(1)
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  expediente           ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+}
+
+model EvaluacionPrueba {
+  id                    Int             @id @default(autoincrement())
+  expedienteId          Int
+  profesionalId         Int
+  fechaAplicacion       DateTime        @default(now())
+  codigoBateria         String          // EVALUA, WISC_V, TECAL, TEPROSIF_R, LECTURA_INFORMAL, CALCULO_INFORMAL, PERFIL_SENSORIAL, OTRA
+  nombreBateria         String
+  areaEvaluada          String          // PSICOPEDAGOGICA | COGNITIVA | LENGUAJE | SENSORIAL_MOTORA | SOCIOEMOCIONAL
+  tipoEscala            String          @default("PORCENTAJE") // PORCENTAJE | ESTANDAR_100
+  subpruebasJson        Json            @default("[]") // [{ nombre, puntajeBruto, puntajeMaximo, porcentajeLogro, puntajeEstandar, categoria }]
+  puntajeGlobal         Float?
+  categoriaGlobal       String?
+  observacionesClinicas String          @default("")
+  createdAt             DateTime        @default(now())
+
+  expediente            ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  profesional           Usuario         @relation(fields: [profesionalId], references: [id])
+}
+
+model PlanPaec {
+  id                    Int             @id @default(autoincrement())
+  expedienteId          Int             @unique
+  codigoVerificacion    String          @unique
+  estado                EstadoBloque    @default(BORRADOR)
+  detonantes            String          @default("")
+  senalesAlerta         String          @default("")
+  estrategiasPrevencion String          @default("")
+  protocoloContencion   String          @default("")
+  adultosReferentesJson Json            @default("[]") // [{ nombre, cargo, telefono }]
+  acuerdosFamilia       String          @default("")
+  version               Int             @default(1)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  expediente            ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+}
+
+model BitacoraDec {
+  id                      Int             @id @default(autoincrement())
+  expedienteId            Int
+  profesionalId           Int
+  codigoCertificado       String          @unique
+  fechaHora               DateTime        @default(now())
+  duracionMinutos         Int             @default(15)
+  contextoDetonante       String          @default("")
+  descripcionEpisodio     String          @default("")
+  estrategiasAplicadas    String          @default("")
+  requirioApoderado       Boolean         @default(false)
+  nombreApoderadoAsistente String?
+  rutApoderadoAsistente   String?
+  horaLlegadaApoderado    String?
+  horaRetiroApoderado     String?
+  acuerdosPosteriores     String          @default("")
+  createdAt               DateTime        @default(now())
+
+  expediente              ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  profesional             Usuario         @relation(fields: [profesionalId], references: [id])
+}
+
+model RedaccionPersonalizada {
+  id                       Int      @id @default(autoincrement())
+  usuarioId                Int
+  categoria                String
+  titulo                   String
+  codigoDiagnostico        String?
+  texto                    String
+  compartidaEstablecimiento Boolean @default(false)
+  createdAt                DateTime @default(now())
+
+  usuario                  Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+}
+
+model BorradorFudei {
+  id                          Int             @id @default(autoincrement())
+  expedienteId                Int             @unique
+  codigoVerificacion          String          @unique
+  estado                      EstadoBloque    @default(BORRADOR)
+  porcentajeCompletitud       Int             @default(0)
+  datosSigeJson               Json            @default("{}") // { codigoEnsenanza, junaeb, dominioEspanol, fechaConsentimiento, proximaRevaluacion }
+  antecedentesIndicesJson     Json            @default("{}") // { idx13_anamnesis, idx14_lengua, idx15_salud, idx16_psicoeducativa, idx17_famFav, idx18_famDif, idx19_escFav, idx20_escDif, idx21_obs }
+  ambitosNeeJson              Json            @default("{}") // 10 ambitos con checkboxes granulares
+  fortalezasIndice81          String          @default("")
+  profesionalesRequeridosJson Json            @default("[]")
+  requierePaci                Boolean         @default(false)
+  version                     Int             @default(1)
+  createdAt                   DateTime        @default(now())
+  updatedAt                   DateTime        @updatedAt
+
+  expediente                  ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+}
+
+model ActaEntrevistaApoderado {
+  id                Int             @id @default(autoincrement())
+  expedienteId      Int
+  profesionalId     Int
+  fecha             DateTime        @default(now())
+  nombreApoderado   String
+  rutApoderado      String?
+  motivo            String
+  temasTratados     String
+  acuerdos          String
+  createdAt         DateTime        @default(now())
+
+  expediente        ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
+  profesional       Usuario         @relation(fields: [profesionalId], references: [id])
+}
+
+model AuditoriaAcceso {
+  id         Int      @id @default(autoincrement())
+  usuarioId  Int?
+  rutIntentado String
+  evento     String   // LOGIN_OK | LOGIN_FALLIDO | BLOQUEO_TEMPORAL | CAMBIO_CLAVE | RESET_ADMIN | RECUPERACION_OTP | DESACTIVAR_USUARIO
+  detalle    String?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  usuario    Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+}

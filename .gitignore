@@ -1,0 +1,30 @@
+# Dependencias
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+
+# Variables de entorno y secretos (NUNCA subir a GitHub)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+
+# Compilados y cachés
+dist/
+backend/dist/
+frontend/dist/
+*.tsbuildinfo
+*.log
+
+# Archivos subidos por usuarios y documentos sensibles
+backend/uploads/
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
