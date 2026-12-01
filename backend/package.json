@@ -1,6 +1,6 @@
 {
   "name": "sistema-pie-cmds-backend",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "description": "Backend Plataforma Web Colaborativa PIE CMDS Antofagasta (Express 5 + TypeScript + Prisma + PostgreSQL)",
   "main": "src/server.ts",
   "scripts": {
