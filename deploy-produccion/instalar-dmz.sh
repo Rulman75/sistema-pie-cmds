@@ -3,9 +3,9 @@ set -euo pipefail
 
 # Script de despliegue productivo en Servidor DMZ CMDS
 # Arquitectura: Nginx Reverse Proxy -> PM2 (Node.js :4100) -> PostgreSQL Productivo (bd_pie_cmds)
-# Prerequisito: crear previamente /var/www/pie-cmds/backend/.env basado en .env.example
+# Prerequisito: crear previamente /var/www/html/sistema-pie-cmds/backend/.env basado en .env.example
 
-APP_DIR="${APP_DIR:-/var/www/pie-cmds}"
+APP_DIR="${APP_DIR:-/var/www/html/sistema-pie-cmds}"
 
 if [ ! -f "${APP_DIR}/backend/.env" ]; then
   echo "ERROR: Falta ${APP_DIR}/backend/.env. Cópialo desde backend/.env.example y configura DATABASE_URL, JWT_SECRET, CORS_ORIGIN y SMTP_*."
