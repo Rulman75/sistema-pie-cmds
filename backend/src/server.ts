@@ -19,6 +19,14 @@ import matriculaRoutes from './routes/matricula.routes';
 const app = express();
 const PORT = Number(process.env.PORT) || 4100;
 const CORS_ORIGIN = process.env.CORS_ORIGIN || '';
+const APP_VERSION: string = (() => {
+  try {
+    const pkgPath = path.join(__dirname, '..', 'package.json');
+    return JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || '1.5.0';
+  } catch {
+    return '1.5.0';
+  }
+})();
 
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false }));
@@ -47,7 +55,7 @@ app.use('/api/auth/recuperar-confirmar', authLimiter);
 app.get('/api/health', async (_req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
-    res.json({ status: 'ok', service: 'sistema-pie-cmds', timestamp: new Date().toISOString() });
+    res.json({ status: 'ok', service: 'sistema-pie-cmds', version: APP_VERSION, timestamp: new Date().toISOString() });
   } catch (err) {
     console.error(err);
     res.status(500).json({ status: 'error', message: 'Database unreachable' });

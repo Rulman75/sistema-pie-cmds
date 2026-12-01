@@ -6,7 +6,7 @@ export PATH=$PATH:/usr/local/bin:/usr/bin:/bin:~/.nvm/versions/node/$(ls ~/.nvm/
 APP_DIR="/var/www/html/sistema-pie-cmds"
 cd "$APP_DIR"
 
-git fetch origin main --quiet
+git fetch origin main --tags --quiet
 LOCAL=$(git rev-parse HEAD)
 REMOTE=$(git rev-parse origin/main)
 
@@ -16,6 +16,8 @@ if [ "$LOCAL" != "$REMOTE" ]; then
   chmod +x "$APP_DIR/deploy.sh" "$APP_DIR/deploy-produccion/instalar-dmz.sh"
   (cd "$APP_DIR/backend" && npm ci --quiet && npx prisma generate)
   (cd "$APP_DIR/frontend" && npm ci --quiet && npm run build)
-  pm2 restart pie-cmds-api
+  pm2 delete pie-cmds-api 2>/dev/null || true
+  pm2 start npm --name "pie-cmds-api" --cwd "$APP_DIR/backend" -- run start
+  pm2 save
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] Actualización completada."
 fi

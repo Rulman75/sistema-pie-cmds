@@ -51,7 +51,7 @@ export const Layout: React.FC = () => {
               Decreto N° 170 · Decreto N° 83 · Ley TEA
             </p>
             <span className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-blue-100 border border-white/15">
-              v1.5 · bd_pie_cmds (PG 18)
+              v{__APP_VERSION__} · bd_pie_cmds (PG 18)
             </span>
 
             <div className="mt-3 bg-[#024a8d] px-3 py-1.5 rounded-full text-xs font-medium text-blue-100 flex items-center gap-1.5 border border-white/10 shadow-inner max-w-full">

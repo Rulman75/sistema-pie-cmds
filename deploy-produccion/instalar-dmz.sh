@@ -23,14 +23,15 @@ cd "${APP_DIR}/frontend"
 npm ci
 npm run build
 
-echo "=== 3. Reiniciando servicio Backend en PM2 ==="
+echo "=== 3. Reiniciando servicio Backend en PM2 (con lectura de versión desde package.json) ==="
 cd "${APP_DIR}/backend"
 pm2 delete pie-cmds-api 2>/dev/null || true
-pm2 start "npm run start" --name pie-cmds-api
+pm2 start npm --name "pie-cmds-api" --cwd "${APP_DIR}/backend" -- run start
 pm2 save
 
 echo "=== 4. Verificando salud del servicio ==="
-sleep 2
+sleep 3
 curl -fsS http://127.0.0.1:4100/api/health
 echo ""
+pm2 list
 echo "=== Despliegue completado. Verificar Nginx (deploy-produccion/nginx-pie-cmds.conf) ==="
