@@ -155,6 +155,7 @@ model UsuarioEstablecimiento {
   establecimiento   Establecimiento @relation(fields: [establecimientoId], references: [id], onDelete: Cascade)
 
   @@unique([usuarioId, establecimientoId])
+  @@index([establecimientoId])
 }
 
 model Estudiante {
@@ -172,6 +173,9 @@ model Estudiante {
 
   establecimiento    Establecimiento @relation(fields: [establecimientoId], references: [id])
   expedientes        ExpedienteAnual[]
+
+  @@index([establecimientoId, activo, cursoActual])
+  @@index([activo, nombreIdentidad])
 }
 
 model ExpedienteAnual {
@@ -208,6 +212,8 @@ model ExpedienteAnual {
   bitacoras                BitacoraIntervencion[]
 
   @@unique([estudianteId, anioEscolar])
+  @@index([anioEscolar, establecimientoId, updatedAt])
+  @@index([anioEscolar, tipoNee])
 }
 
 model AsignacionEquipo {
@@ -221,6 +227,7 @@ model AsignacionEquipo {
   usuario      Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
 
   @@unique([expedienteId, usuarioId])
+  @@index([usuarioId])
 }
 
 model InformePsicopedagogico {
@@ -323,6 +330,8 @@ model DocumentoAdjunto {
 
   expediente        ExpedienteAnual  @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
   subidoPor         Usuario          @relation(fields: [subidoPorId], references: [id])
+
+  @@index([expedienteId])
 }
 
 model BitacoraIntervencion {
@@ -337,6 +346,8 @@ model BitacoraIntervencion {
 
   expediente     ExpedienteAnual @relation(fields: [expedienteId], references: [id], onDelete: Cascade)
   profesional    Usuario         @relation(fields: [profesionalId], references: [id])
+
+  @@index([expedienteId])
 }
 
 model AuditoriaCambio {

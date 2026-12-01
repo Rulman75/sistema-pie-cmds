@@ -46,11 +46,13 @@ router.get('/dashboard/resumen', async (req: AuthRequest, res) => {
 
     const expedientes = await prisma.expedienteAnual.findMany({
       where,
-      include: {
-        establecimiento: { select: { id: true, codigo: true, nombre: true } },
+      select: {
+        tipoNee: true,
+        codigoDiagnostico: true,
+        establecimiento: { select: { codigo: true, nombre: true } },
         informePsicopedagogico: { select: { estadoBloqueEspecialista: true, estadoBloqueDocente: true } },
         informeFamilia: { select: { estado: true } },
-        formularioReevaluacion: { select: { estado: true, decisionFinal: true } },
+        formularioReevaluacion: { select: { estado: true } },
       },
     });
 
@@ -272,7 +274,7 @@ router.get('/export/excel', async (req: AuthRequest, res) => {
   }
 });
 
-// Listar expedientes PIE
+// Listar expedientes PIE (paginado y con selección mínima de campos)
 router.get('/', async (req: AuthRequest, res) => {
   try {
     const anioEscolar = Number(req.query.anioEscolar) || 2026;
@@ -280,6 +282,9 @@ router.get('/', async (req: AuthRequest, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const tipoNee = typeof req.query.tipoNee === 'string' && req.query.tipoNee ? req.query.tipoNee : undefined;
     const soloMisCasos = req.query.soloMisCasos === 'true';
+    const hasPage = req.query.page !== undefined;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const pageSize = Math.min(100, Math.max(10, Number(req.query.pageSize) || 40));
 
     const where: Record<string, unknown> = { anioEscolar };
 
@@ -298,36 +303,65 @@ router.get('/', async (req: AuthRequest, res) => {
       where.equipoAsignado = { some: { usuarioId: req.user!.id } };
     }
     if (search) {
+      const rutSearch = normalizeRut(search);
       where.OR = [
         { estudiante: { nombreIdentidad: { contains: search, mode: 'insensitive' } } },
         { estudiante: { nombreSocial: { contains: search, mode: 'insensitive' } } },
-        { estudiante: { rutOipe: { contains: normalizeRut(search), mode: 'insensitive' } } },
+        ...(rutSearch ? [{ estudiante: { rutOipe: { contains: rutSearch, mode: 'insensitive' } } }] : []),
         { cursoNivel: { contains: search, mode: 'insensitive' } },
         { diagnosticoSinSiglas: { contains: search, mode: 'insensitive' } },
       ];
     }
 
-    const expedientes = await prisma.expedienteAnual.findMany({
-      where,
-      include: {
-        estudiante: true,
-        establecimiento: { select: { id: true, codigo: true, nombre: true } },
-        equipoAsignado: {
-          include: {
-            usuario: { select: { id: true, nombreIdentidad: true, especialidad: true, rol: true } },
-          },
-        },
-        informePsicopedagogico: {
-          select: { id: true, estadoBloqueEspecialista: true, estadoBloqueDocente: true, updatedAt: true },
-        },
-        informeFamilia: { select: { id: true, estado: true, updatedAt: true } },
-        formularioReevaluacion: { select: { id: true, tipoFormulario: true, estado: true, decisionFinal: true } },
-        _count: { select: { adjuntos: true, bitacoras: true } },
+    const selectFields = {
+      id: true,
+      cursoNivel: true,
+      tipoNee: true,
+      codigoDiagnostico: true,
+      diagnosticoSinSiglas: true,
+      estadoProceso: true,
+      estudiante: {
+        select: { id: true, rutOipe: true, nombreIdentidad: true, nombreSocial: true },
       },
-      orderBy: [{ updatedAt: 'desc' }],
-    });
+      establecimiento: { select: { id: true, codigo: true, nombre: true } },
+      informePsicopedagogico: {
+        select: { estadoBloqueEspecialista: true, estadoBloqueDocente: true },
+      },
+      informeFamilia: { select: { estado: true } },
+      formularioReevaluacion: { select: { estado: true, decisionFinal: true } },
+    } as const;
 
-    res.json(expedientes);
+    if (!hasPage) {
+      const expedientes = await prisma.expedienteAnual.findMany({
+        where,
+        select: selectFields,
+        orderBy: [{ updatedAt: 'desc' }],
+        take: 200,
+      });
+      res.json(expedientes);
+      return;
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.expedienteAnual.findMany({
+        where,
+        select: selectFields,
+        orderBy: [{ updatedAt: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      prisma.expedienteAnual.count({ where }),
+    ]);
+
+    res.json({
+      items,
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al listar expedientes.' });

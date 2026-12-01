@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, FolderOpen, X } from 'lucide-react';
+import { Plus, Search, FolderOpen, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 
@@ -16,7 +16,11 @@ interface ExpedienteItem {
   informePsicopedagogico?: { estadoBloqueEspecialista: string; estadoBloqueDocente: string } | null;
   informeFamilia?: { estado: string } | null;
   formularioReevaluacion?: { estado: string; decisionFinal: string } | null;
-  _count: { adjuntos: number; bitacoras: number };
+}
+
+interface ExpedientesResponse {
+  items: ExpedienteItem[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
 }
 
 function StatusPill({ status, label }: { status?: string; label: string }) {
@@ -36,6 +40,8 @@ function StatusPill({ status, label }: { status?: string; label: string }) {
 export const ExpedientesPage: React.FC = () => {
   const { user, catalogos, selectedSedeId } = useAuth();
   const [items, setItems] = useState<ExpedienteItem[]>([]);
+  const [pagination, setPagination] = useState({ page: 1, pageSize: 40, total: 0, totalPages: 1 });
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [tipoNee, setTipoNee] = useState('');
@@ -59,21 +65,29 @@ export const ExpedientesPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [errMsg, setErrMsg] = useState('');
 
-  const load = () => {
+  const load = (targetPage = page) => {
     setLoading(true);
-    const params: Record<string, unknown> = { anioEscolar: 2026 };
+    const params: Record<string, unknown> = {
+      anioEscolar: 2026,
+      page: targetPage,
+      pageSize: 40,
+    };
     if (selectedSedeId) params.establecimientoId = selectedSedeId;
-    if (search) params.search = search;
+    if (search.trim()) params.search = search.trim();
     if (tipoNee) params.tipoNee = tipoNee;
     if (soloMisCasos) params.soloMisCasos = true;
     api
-      .get<ExpedienteItem[]>('/expedientes', { params })
-      .then((r) => setItems(r.data))
+      .get<ExpedientesResponse>('/expedientes', { params })
+      .then((r) => {
+        setItems(r.data.items);
+        setPagination(r.data.pagination);
+      })
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    load();
+    setPage(1);
+    load(1);
   }, [selectedSedeId, tipoNee, soloMisCasos]);
 
   const handleDiagChange = (codigo: string) => {
@@ -146,7 +160,12 @@ export const ExpedientesPage: React.FC = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && load()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                setPage(1);
+                load(1);
+              }
+            }}
             placeholder="Buscar por nombre, RUT/IPE, curso o diagnóstico..."
             className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm"
           />
@@ -170,11 +189,23 @@ export const ExpedientesPage: React.FC = () => {
           Solo mis casos asignados
         </label>
         <button
-          onClick={load}
+          onClick={() => {
+            setPage(1);
+            load(1);
+          }}
           className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium cursor-pointer"
         >
           Buscar
         </button>
+      </div>
+
+      <div className="flex items-center justify-between text-xs text-slate-500 px-1">
+        <span>
+          Total encontradas: <strong className="text-slate-700">{pagination.total.toLocaleString('es-CL')}</strong> carpetas PIE 2026
+        </span>
+        <span>
+          Página <strong>{pagination.page}</strong> de <strong>{pagination.totalPages}</strong>
+        </span>
       </div>
 
       {loading ? (
@@ -228,6 +259,41 @@ export const ExpedientesPage: React.FC = () => {
           {items.length === 0 && (
             <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500 text-sm">
               No se encontraron expedientes PIE con los filtros aplicados.
+            </div>
+          )}
+
+          {pagination.totalPages > 1 && (
+            <div className="flex items-center justify-between bg-white px-4 py-3 rounded-xl border border-slate-200 text-xs">
+              <span className="text-slate-600">
+                Mostrando {(pagination.page - 1) * pagination.pageSize + 1}–
+                {Math.min(pagination.page * pagination.pageSize, pagination.total)} de {pagination.total.toLocaleString('es-CL')}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pagination.page <= 1}
+                  onClick={() => {
+                    const next = pagination.page - 1;
+                    setPage(next);
+                    load(next);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" /> Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={pagination.page >= pagination.totalPages}
+                  onClick={() => {
+                    const next = pagination.page + 1;
+                    setPage(next);
+                    load(next);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                >
+                  Siguiente <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
         </div>
