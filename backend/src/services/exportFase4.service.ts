@@ -1,9 +1,7 @@
 import PDFDocument from 'pdfkit';
-import QRCode from 'qrcode';
 import { Prisma } from '@prisma/client';
 import { formatRut } from '../lib/auth';
-
-const PUBLIC_URL = process.env.PUBLIC_APP_URL || 'https://pie.cmds.cl';
+import { pdfQrFooter } from '../lib/qrFooter';
 
 function buildPdf(render: (doc: PDFKit.PDFDocument) => Promise<void>): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -16,17 +14,15 @@ function buildPdf(render: (doc: PDFKit.PDFDocument) => Promise<void>): Promise<B
   });
 }
 
-async function drawHeader(doc: PDFKit.PDFDocument, titulo: string, subtitulo: string, codigo: string) {
-  const qr = await QRCode.toBuffer(`${PUBLIC_URL}/verificar/${codigo}`, { width: 90, margin: 1 });
+function drawHeader(doc: PDFKit.PDFDocument, titulo: string, subtitulo: string, codigo: string) {
   const topY = doc.y;
-  doc.fontSize(8).fillColor('#475569').font('Helvetica-Bold').text('CMDS ANTOFAGASTA — PROGRAMA DE INTEGRACIÓN ESCOLAR (PIE)', 45, topY, { width: 430 });
+  doc.fontSize(8).fillColor('#475569').font('Helvetica-Bold').text('CMDS ANTOFAGASTA — PROGRAMA DE INTEGRACIÓN ESCOLAR (PIE)', 45, topY, { width: 522 });
   doc.moveDown(0.25);
-  doc.fontSize(13).fillColor('#016098').font('Helvetica-Bold').text(titulo, { width: 430 });
-  doc.fontSize(8.5).fillColor('#334155').font('Helvetica-Oblique').text(subtitulo, { width: 430 });
-  doc.fontSize(8).fillColor('#016098').font('Helvetica-Bold').text(`Código de Verificación CMDS: ${codigo}`, { width: 430 });
-  doc.image(qr, 490, topY - 4, { width: 70 });
-  doc.moveTo(45, topY + 70).lineTo(567, topY + 70).strokeColor('#016098').lineWidth(1.5).stroke();
-  doc.y = topY + 82;
+  doc.fontSize(13).fillColor('#016098').font('Helvetica-Bold').text(titulo, { width: 522 });
+  doc.fontSize(8.5).fillColor('#334155').font('Helvetica-Oblique').text(subtitulo, { width: 522 });
+  doc.fontSize(8).fillColor('#016098').font('Helvetica-Bold').text(`Código de Verificación CMDS: ${codigo}`, { width: 522 });
+  doc.moveTo(45, topY + 56).lineTo(567, topY + 56).strokeColor('#016098').lineWidth(1.5).stroke();
+  doc.y = topY + 68;
 }
 
 function section(doc: PDFKit.PDFDocument, title: string) {
@@ -55,7 +51,7 @@ export function generarPdfPaec(exp: ExpPaec): Promise<Buffer> {
     const codigo = paec?.codigoVerificacion || `PAEC-${exp.id}`;
     const refs = (paec?.adultosReferentesJson as { nombre?: string; cargo?: string; telefono?: string }[]) || [];
 
-    await drawHeader(
+    drawHeader(
       doc,
       'PLAN DE ACOMPAÑAMIENTO EMOCIONAL Y CONDUCTUAL (PAEC)',
       'Ley de Autismo N° 21.545 — Circular N° 586 Superintendencia de Educación',
@@ -80,6 +76,7 @@ export function generarPdfPaec(exp: ExpPaec): Promise<Buffer> {
       refs.length > 0 ? refs.map((r) => `• ${r.nombre || '—'} (${r.cargo || '—'}) ${r.telefono ? `Tel: ${r.telefono}` : ''}`).join('\n') : 'Sin referentes designados.'
     );
     block(doc, 'Acuerdos de Coordinación con la Familia', paec?.acuerdosFamilia || '');
+    await pdfQrFooter(doc, codigo);
   });
 }
 
@@ -90,7 +87,7 @@ export type DecConExp = Prisma.BitacoraDecGetPayload<{
 export function generarPdfCertificadoDec(dec: DecConExp): Promise<Buffer> {
   return buildPdf(async (doc) => {
     const exp = dec.expediente;
-    await drawHeader(
+    drawHeader(
       doc,
       'CERTIFICADO DE ASISTENCIA DE APODERADO — EPISODIO DEC',
       'Ley N° 21.545 (Ley de Autismo) — Acreditación para Empleador / Institución',
@@ -113,7 +110,7 @@ export function generarPdfCertificadoDec(dec: DecConExp): Promise<Buffer> {
 
     doc.moveDown(0.8);
     doc.font('Helvetica').fontSize(9.5).fillColor('#334155').text(
-      'Se extiende el presente certificado a solicitud del apoderado/a para los fines laborales o institucionales que estime pertinentes (permiso por emergencia escolar Ley N° 21.545). Su autenticidad puede verificarse escaneando el código QR superior.',
+      'Se extiende el presente certificado a solicitud del apoderado/a para los fines laborales o institucionales que estime pertinentes (permiso por emergencia escolar Ley N° 21.545). Su autenticidad puede verificarse escaneando el código QR ubicado al pie del documento.',
       { align: 'justify', lineGap: 3 }
     );
 
@@ -121,6 +118,7 @@ export function generarPdfCertificadoDec(dec: DecConExp): Promise<Buffer> {
     doc.font('Helvetica-Bold').fontSize(9).fillColor('#0F172A').text('______________________________________________', { align: 'center' });
     doc.text(dec.profesional.nombreIdentidad, { align: 'center' });
     doc.font('Helvetica').fontSize(8.5).fillColor('#475569').text(dec.profesional.profesionTitulo || 'Profesional PIE — CMDS Antofagasta', { align: 'center' });
+    await pdfQrFooter(doc, dec.codigoCertificado);
   });
 }
 
@@ -135,7 +133,7 @@ export function generarPdfFudei(exp: ExpFudei): Promise<Buffer> {
     const idx = (f?.antecedentesIndicesJson as Record<string, string>) || {};
     const ambitos = (f?.ambitosNeeJson as Record<string, string[]>) || {};
 
-    await drawHeader(
+    drawHeader(
       doc,
       'BORRADOR FORMULARIO ÚNICO DE EVALUACIÓN INTEGRAL (FUDEI)',
       `Completitud: ${f?.porcentajeCompletitud ?? 0}% — Mapeo de Índices Comunidad Escolar MINEDUC`,
@@ -164,5 +162,6 @@ export function generarPdfFudei(exp: ExpFudei): Promise<Buffer> {
         block(doc, amb, checks.join(' • '));
       }
     }
+    await pdfQrFooter(doc, codigo);
   });
 }

@@ -1,8 +1,6 @@
 import {
-  AlignmentType,
   BorderStyle,
   Document,
-  ImageRun,
   Packer,
   Paragraph,
   ShadingType,
@@ -13,9 +11,9 @@ import {
   WidthType,
 } from 'docx';
 import PDFDocument from 'pdfkit';
-import QRCode from 'qrcode';
 import { Prisma } from '@prisma/client';
 import { formatRut } from '../lib/auth';
+import { docxQrFooter, pdfQrFooter } from '../lib/qrFooter';
 
 export type ExpedienteFase3 = Prisma.ExpedienteAnualGetPayload<{
   include: {
@@ -25,8 +23,6 @@ export type ExpedienteFase3 = Prisma.ExpedienteAnualGetPayload<{
     planAdecuacionCurricular: true;
   };
 }>;
-
-const PUBLIC_URL = process.env.PUBLIC_APP_URL || 'https://pie.cmds.cl';
 
 function fmtDate(d?: Date | string | null): string {
   if (!d) return '—';
@@ -71,8 +67,7 @@ function kvTable(rows: [string, string][]): Table {
   });
 }
 
-async function docxHeader(titulo: string, subtitulo: string, codigo: string): Promise<Table> {
-  const qr = await QRCode.toBuffer(`${PUBLIC_URL}/verificar/${codigo}`, { width: 100, margin: 1 });
+function docxHeader(titulo: string, subtitulo: string, codigo: string): Table {
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: {
@@ -87,21 +82,12 @@ async function docxHeader(titulo: string, subtitulo: string, codigo: string): Pr
       new TableRow({
         children: [
           new TableCell({
-            width: { size: 80, type: WidthType.PERCENTAGE },
+            width: { size: 100, type: WidthType.PERCENTAGE },
             children: [
               new Paragraph({ children: [new TextRun({ text: 'CMDS ANTOFAGASTA — PROGRAMA DE INTEGRACIÓN ESCOLAR (PIE)', bold: true, size: 16, color: '475569' })] }),
               new Paragraph({ spacing: { before: 40 }, children: [new TextRun({ text: titulo, bold: true, size: 25, color: '0F172A' })] }),
               new Paragraph({ children: [new TextRun({ text: subtitulo, italics: true, size: 18, color: '334155' })] }),
               new Paragraph({ spacing: { before: 30 }, children: [new TextRun({ text: `Código de Trazabilidad CMDS: ${codigo}`, size: 16, color: '1D4ED8' })] }),
-            ],
-          }),
-          new TableCell({
-            width: { size: 20, type: WidthType.PERCENTAGE },
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.RIGHT,
-                children: [new ImageRun({ data: qr, transformation: { width: 70, height: 70 }, type: 'png' })],
-              }),
             ],
           }),
         ],
@@ -121,7 +107,7 @@ export async function generarDocxPai(exp: ExpedienteFase3): Promise<Buffer> {
     sections: [
       {
         children: [
-          await docxHeader('PLAN DE APOYO INDIVIDUAL (PAI) 2026', 'Estrategias DUA y Organización de Apoyos Multidisciplinarios — Decreto 170 / 83', codigo),
+          docxHeader('PLAN DE APOYO INDIVIDUAL (PAI) 2026', 'Estrategias DUA y Organización de Apoyos Multidisciplinarios — Decreto 170 / 83', codigo),
           headingBox('I. IDENTIFICACIÓN DEL ESTUDIANTE'),
           kvTable([
             ['Establecimiento', `${exp.establecimiento.codigo} — ${exp.establecimiento.nombre}`],
@@ -156,6 +142,8 @@ export async function generarDocxPai(exp: ExpedienteFase3): Promise<Buffer> {
               ? seg.map((s) => [`${s.periodo || 'Período'} (${s.fecha || '—'})`, `Avance: ${s.nivelAvance || '—'} — ${s.observaciones || ''}`])
               : [['Seguimiento', 'Sin hitos de seguimiento registrados aún.']]
           ),
+          new Paragraph({ spacing: { before: 160 } }),
+          await docxQrFooter(codigo),
         ],
       },
     ],
@@ -174,7 +162,7 @@ export async function generarDocxPaci(exp: ExpedienteFase3): Promise<Buffer> {
     sections: [
       {
         children: [
-          await docxHeader('PLAN DE ADECUACIÓN CURRICULAR INDIVIDUAL (PACI) 2026', 'Decreto Exento N° 83/2015 — Criterios y Orientaciones de Adecuación Curricular', codigo),
+          docxHeader('PLAN DE ADECUACIÓN CURRICULAR INDIVIDUAL (PACI) 2026', 'Decreto Exento N° 83/2015 — Criterios y Orientaciones de Adecuación Curricular', codigo),
           headingBox('I. IDENTIFICACIÓN Y TIPO DE ADECUACIÓN'),
           kvTable([
             ['Establecimiento', `${exp.establecimiento.codigo} — ${exp.establecimiento.nombre}`],
@@ -202,6 +190,8 @@ export async function generarDocxPaci(exp: ExpedienteFase3): Promise<Buffer> {
           headingBox('IV. CRITERIOS DE PROMOCIÓN Y PARTICIPACIÓN DE LA FAMILIA'),
           bodyPara(`Criterios de evaluación y promoción: ${paci?.criteriosPromocion || '—'}`),
           bodyPara(`Participación y acuerdos con la familia: ${paci?.participacionFamilia || '—'}`),
+          new Paragraph({ spacing: { before: 160 } }),
+          await docxQrFooter(codigo),
         ],
       },
     ],
@@ -221,17 +211,15 @@ function buildPdf(render: (doc: PDFKit.PDFDocument) => Promise<void>): Promise<B
   });
 }
 
-async function pdfHeader(doc: PDFKit.PDFDocument, titulo: string, subtitulo: string, codigo: string) {
-  const qr = await QRCode.toBuffer(`${PUBLIC_URL}/verificar/${codigo}`, { width: 90, margin: 1 });
+function pdfHeader(doc: PDFKit.PDFDocument, titulo: string, subtitulo: string, codigo: string) {
   const topY = doc.y;
-  doc.fontSize(8).fillColor('#475569').font('Helvetica-Bold').text('CMDS ANTOFAGASTA — PROGRAMA DE INTEGRACIÓN ESCOLAR (PIE)', 45, topY, { width: 430 });
+  doc.fontSize(8).fillColor('#475569').font('Helvetica-Bold').text('CMDS ANTOFAGASTA — PROGRAMA DE INTEGRACIÓN ESCOLAR (PIE)', 45, topY, { width: 522 });
   doc.moveDown(0.25);
-  doc.fontSize(13).fillColor('#0F172A').font('Helvetica-Bold').text(titulo, { width: 430 });
-  doc.fontSize(8.5).fillColor('#334155').font('Helvetica-Oblique').text(subtitulo, { width: 430 });
-  doc.fontSize(8).fillColor('#1D4ED8').font('Helvetica-Bold').text(`Código de Trazabilidad CMDS: ${codigo}`, { width: 430 });
-  doc.image(qr, 490, topY - 4, { width: 70 });
-  doc.moveTo(45, topY + 70).lineTo(567, topY + 70).strokeColor('#1E3A8A').lineWidth(1.5).stroke();
-  doc.y = topY + 80;
+  doc.fontSize(13).fillColor('#0F172A').font('Helvetica-Bold').text(titulo, { width: 522 });
+  doc.fontSize(8.5).fillColor('#334155').font('Helvetica-Oblique').text(subtitulo, { width: 522 });
+  doc.fontSize(8).fillColor('#1D4ED8').font('Helvetica-Bold').text(`Código de Trazabilidad CMDS: ${codigo}`, { width: 522 });
+  doc.moveTo(45, topY + 56).lineTo(567, topY + 56).strokeColor('#1E3A8A').lineWidth(1.5).stroke();
+  doc.y = topY + 66;
 }
 
 function pdfSection(doc: PDFKit.PDFDocument, title: string) {
@@ -257,7 +245,7 @@ export function generarPdfPai(exp: ExpedienteFase3): Promise<Buffer> {
     const dua = (pai?.estrategiasDuaJson as Record<string, string>) || {};
     const especialistas = (pai?.apoyosEspecialistasJson as { especialidad?: string; profesional?: string; horasSemanales?: string; modalidad?: string; objetivos?: string }[]) || [];
 
-    await pdfHeader(doc, 'PLAN DE APOYO INDIVIDUAL (PAI) 2026', 'Estrategias DUA y Organización de Apoyos Multidisciplinarios', codigo);
+    pdfHeader(doc, 'PLAN DE APOYO INDIVIDUAL (PAI) 2026', 'Estrategias DUA y Organización de Apoyos Multidisciplinarios', codigo);
     pdfSection(doc, 'I. IDENTIFICACIÓN');
     pdfBlock(doc, 'Estudiante / Curso / Sede', `${exp.estudiante.nombreIdentidad} (${formatRut(exp.estudiante.rutOipe)}) | ${exp.cursoNivel} | ${exp.establecimiento.codigo} — ${exp.establecimiento.nombre}`);
     pdfBlock(doc, 'Diagnóstico', `${exp.diagnosticoSinSiglas} (${exp.tipoNee})`);
@@ -278,6 +266,7 @@ export function generarPdfPai(exp: ExpedienteFase3): Promise<Buffer> {
         pdfBlock(doc, `${e.especialidad || 'Especialista'} — ${e.profesional || ''} (${e.horasSemanales || '—'} hrs/sem, ${e.modalidad || '—'})`, e.objetivos || '');
       }
     }
+    await pdfQrFooter(doc, codigo);
   });
 }
 
@@ -288,7 +277,7 @@ export function generarPdfPaci(exp: ExpedienteFase3): Promise<Buffer> {
     const acceso = (paci?.criteriosAccesoJson as Record<string, string>) || {};
     const oas = (paci?.asignaturasOaJson as { asignatura?: string; oaOriginal?: string; oaAdecuado?: string; tipoAjuste?: string; estrategias?: string; evaluacion?: string; logro?: string }[]) || [];
 
-    await pdfHeader(doc, 'PLAN DE ADECUACIÓN CURRICULAR INDIVIDUAL (PACI) 2026', 'Decreto Exento N° 83/2015 — MINEDUC', codigo);
+    pdfHeader(doc, 'PLAN DE ADECUACIÓN CURRICULAR INDIVIDUAL (PACI) 2026', 'Decreto Exento N° 83/2015 — MINEDUC', codigo);
     pdfSection(doc, 'I. IDENTIFICACIÓN Y TIPO DE ADECUACIÓN');
     pdfBlock(doc, 'Estudiante / Curso / Sede', `${exp.estudiante.nombreIdentidad} (${formatRut(exp.estudiante.rutOipe)}) | ${exp.cursoNivel} | ${exp.establecimiento.codigo} — ${exp.establecimiento.nombre}`);
     pdfBlock(doc, 'Tipo de Adecuación', `${paci?.tipoAdecuacion || 'ACCESO'} — Fecha: ${fmtDate(paci?.fechaElaboracion)}`);
@@ -315,5 +304,6 @@ export function generarPdfPaci(exp: ExpedienteFase3): Promise<Buffer> {
     pdfSection(doc, 'IV. CRITERIOS DE PROMOCIÓN Y FAMILIA');
     pdfBlock(doc, 'Criterios de promoción', paci?.criteriosPromocion || '');
     pdfBlock(doc, 'Participación de la familia', paci?.participacionFamilia || '');
+    await pdfQrFooter(doc, codigo);
   });
 }

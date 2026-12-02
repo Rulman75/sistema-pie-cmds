@@ -19,14 +19,19 @@ import {
   BarChart3,
   ShieldAlert,
   FileSpreadsheet,
+  Printer,
+  Eye,
 } from 'lucide-react';
 import { api, downloadSecureFile } from '../api';
 import { useAuth } from '../context/AuthContext';
-import { FuSectionDef, LABEL_ESPECIALIDAD } from '../types';
+import { LABEL_ESPECIALIDAD } from '../types';
 import { Fase3Tabs } from '../components/Fase3Tabs';
 import { PlantillaTextoPicker } from '../components/PlantillaTextoPicker';
 import { LeyTeaTab } from '../components/LeyTeaTab';
 import { FudeiTab } from '../components/FudeiTab';
+import { PsicoOficialPrint } from '../components/PsicoOficialPrint';
+import { FamiliaOficialPrint } from '../components/FamiliaOficialPrint';
+import { FuOficialTab } from '../components/FuOficialTab';
 
 type TabKey = 'ficha' | 'psico' | 'pauta' | 'familia' | 'fu' | 'fudei' | 'leytea' | 'pai' | 'paci' | 'pruebas' | 'bitacora';
 
@@ -49,11 +54,22 @@ interface ExpedienteDetalle {
     fechaNacimiento: string;
     apoderadoJson?: Record<string, string>;
   };
-  establecimiento: { id: number; codigo: string; nombre: string };
+  establecimiento: { id: number; codigo: string; rbd?: string | null; nombre: string; director?: string | null };
   equipoAsignado: {
     usuarioId: number;
     rolEnCaso: string;
-    usuario: { id: number; nombreIdentidad: string; especialidad: string; rol: string };
+    usuario: {
+      id: number;
+      rut?: string;
+      nombreIdentidad: string;
+      especialidad: string;
+      rol: string;
+      profesionTitulo?: string | null;
+      numeroRegistroMineduc?: string | null;
+      email?: string | null;
+      telefono?: string | null;
+      firmaDataUrl?: string | null;
+    };
   }[];
   informePsicopedagogico: {
     id: number;
@@ -62,7 +78,15 @@ interface ExpedienteDetalle {
     motivoOtroDetalle?: string | null;
     fechaInforme?: string | null;
     estadoBloqueEspecialista: string;
-    especialista?: { nombreIdentidad: string; numeroRegistroMineduc?: string | null } | null;
+    especialista?: {
+      nombreIdentidad: string;
+      rut?: string;
+      profesionTitulo?: string | null;
+      numeroRegistroMineduc?: string | null;
+      email?: string | null;
+      telefono?: string | null;
+      firmaDataUrl?: string | null;
+    } | null;
     instrumentosAplicados: { nombre: string; fecha?: string; resultado?: string }[];
     historiaEscolar: string;
     analisisJson: Record<string, string>;
@@ -70,7 +94,12 @@ interface ExpedienteDetalle {
     conclusion: string;
     sugerenciasJson: Record<string, string>;
     estadoBloqueDocente: string;
-    docenteAula?: { nombreIdentidad: string } | null;
+    docenteAula?: {
+      nombreIdentidad: string;
+      rut?: string;
+      profesionTitulo?: string | null;
+      firmaDataUrl?: string | null;
+    } | null;
     fechaPautaDocente?: string | null;
     pautaPedagogicaJson: Record<string, string>;
     pautaSocialJson: Record<string, string>;
@@ -82,6 +111,15 @@ interface ExpedienteDetalle {
     estado: string;
     motivo: string;
     fechaEntrega?: string | null;
+    profesionalEntrega?: {
+      nombreIdentidad: string;
+      nombreSocial?: string | null;
+      rut?: string;
+      profesionTitulo?: string | null;
+      telefono?: string | null;
+      email?: string | null;
+      firmaDataUrl?: string | null;
+    } | null;
     receptorJson: Record<string, unknown>;
     instrumentosAplicados: string;
     fechaInformePsico?: string | null;
@@ -137,8 +175,11 @@ export const ExpedienteDetallePage: React.FC = () => {
 
   // Estados editables
   const [checklist, setChecklist] = useState<Record<string, boolean>>({});
+  const [psicoOficialView, setPsicoOficialView] = useState(false);
+  const [famOficialView, setFamOficialView] = useState(false);
   const [psicoState, setPsicoState] = useState({
     motivo: 'REEVALUACION',
+    motivoOtroDetalle: '',
     fechaInforme: '',
     estadoBloqueEspecialista: 'BORRADOR',
     instrumentosTexto: '',
@@ -181,12 +222,6 @@ export const ExpedienteDetallePage: React.FC = () => {
     fechasEvaluacion: ['', '', '', '', '', ''],
   });
 
-  // Motor dinámico FU Reevaluación
-  const [fuEsquema, setFuEsquema] = useState<{ meta: { nombreOficialSinSiglas: string; tipoNee: string; normativa: string }; secciones: FuSectionDef[] } | null>(null);
-  const [fuSecciones, setFuSecciones] = useState<Record<string, Record<string, unknown>>>({});
-  const [fuDecision, setFuDecision] = useState('PENDIENTE');
-  const [fuEstado, setFuEstado] = useState('BORRADOR');
-
   // Equipo, adjuntos y bitácora
   const [profesionalesSede, setProfesionalesSede] = useState<{ id: number; nombreIdentidad: string; especialidad: string }[]>([]);
   const [selectedProfId, setSelectedProfId] = useState('');
@@ -210,6 +245,7 @@ export const ExpedienteDetallePage: React.FC = () => {
         : '';
       setPsicoState({
         motivo: p.motivo || 'REEVALUACION',
+        motivoOtroDetalle: p.motivoOtroDetalle || '',
         fechaInforme: p.fechaInforme ? p.fechaInforme.slice(0, 10) : '',
         estadoBloqueEspecialista: p.estadoBloqueEspecialista || 'BORRADOR',
         instrumentosTexto: inst,
@@ -279,27 +315,14 @@ export const ExpedienteDetallePage: React.FC = () => {
       });
     }
 
-    if (d.formularioReevaluacion) {
-      setFuDecision(d.formularioReevaluacion.decisionFinal || 'PENDIENTE');
-      setFuEstado(d.formularioReevaluacion.estado || 'BORRADOR');
-      const secInit: Record<string, Record<string, unknown>> = {};
-      for (const [k, v] of Object.entries(d.formularioReevaluacion.seccionesJson || {})) {
-        secInit[k] = v.fields || {};
-      }
-      setFuSecciones(secInit);
-    }
   };
 
   const loadAll = async () => {
     if (!id) return;
     setLoading(true);
     try {
-      const [expRes, fuRes] = await Promise.all([
-        api.get<ExpedienteDetalle>(`/expedientes/${id}`),
-        api.get(`/documentos/${id}/fu-reevaluacion/esquema`),
-      ]);
+      const expRes = await api.get<ExpedienteDetalle>(`/expedientes/${id}`);
       hydrateFromExp(expRes.data);
-      setFuEsquema(fuRes.data.esquema);
       const profRes = await api.get('/usuarios', { params: { establecimientoId: expRes.data.establecimiento.id } });
       setProfesionalesSede(profRes.data);
     } finally {
@@ -360,6 +383,7 @@ export const ExpedienteDetallePage: React.FC = () => {
       .map((nombre) => ({ nombre }));
     await api.put(`/documentos/${id}/psicopedagogico/especialista`, {
       motivo: psicoState.motivo,
+      motivoOtroDetalle: psicoState.motivoOtroDetalle,
       fechaInforme: psicoState.fechaInforme || null,
       estadoBloqueEspecialista: estado,
       instrumentosAplicados: instrumentosArr,
@@ -411,24 +435,6 @@ export const ExpedienteDetallePage: React.FC = () => {
     loadAll();
   };
 
-  const saveFuSeccion = async (sectionId: string, estadoSeccion: string) => {
-    await api.put(`/documentos/${id}/fu-reevaluacion/seccion/${sectionId}`, {
-      estadoSeccion,
-      fields: fuSecciones[sectionId] || {},
-    });
-    showToast(`Sección "${sectionId}" guardada colaborativamente.`);
-    loadAll();
-  };
-
-  const saveFuCierre = async (estado: string) => {
-    await api.put(`/documentos/${id}/fu-reevaluacion/cierre`, {
-      estado,
-      decisionFinal: fuDecision,
-    });
-    showToast(`Cierre Formulario Único actualizado (${estado} / ${fuDecision}).`);
-    loadAll();
-  };
-
   const addBitacora = async (e: React.FormEvent) => {
     e.preventDefault();
     await api.post(`/expedientes/${id}/bitacora`, bitForm);
@@ -455,7 +461,7 @@ export const ExpedienteDetallePage: React.FC = () => {
     { key: 'psico', label: 'Inf. Psicopedagógico 2026', icon: FileText },
     { key: 'pauta', label: 'Pauta Docente Aula', icon: ClipboardCheck },
     { key: 'familia', label: 'Informe Familia 2026', icon: HeartHandshake },
-    { key: 'fu', label: `FU Cierre (${exp.codigoDiagnostico})`, icon: Award },
+    { key: 'fu', label: 'Formularios Únicos (11)', icon: Award },
     { key: 'fudei', label: 'FUDEI MINEDUC', icon: FileSpreadsheet },
     { key: 'leytea', label: 'Ley TEA (PAEC/DEC)', icon: ShieldAlert },
     { key: 'pai', label: 'PAI (Apoyo)', icon: Layers },
@@ -467,12 +473,12 @@ export const ExpedienteDetallePage: React.FC = () => {
   return (
     <div className="space-y-5">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg text-sm font-medium border border-slate-700">
+        <div className="no-print fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg text-sm font-medium border border-slate-700">
           {toast}
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+      <div className="no-print bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <Link to="/expedientes" className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline mb-2">
@@ -656,8 +662,8 @@ export const ExpedienteDetallePage: React.FC = () => {
 
       {/* TAB 2: INFORME DE EVALUACIÓN PSICOPEDAGÓGICA 2026 — BLOQUE ESPECIALISTA */}
       {tab === 'psico' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+        <div className="space-y-4">
+          <div className="no-print bg-white rounded-xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900">Informe de Evaluación Psicopedagógica 2026 (Bloque Especialista)</h3>
               <p className="text-xs text-slate-500">
@@ -665,6 +671,23 @@ export const ExpedienteDetallePage: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setPsicoOficialView((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold cursor-pointer ${psicoOficialView ? 'bg-[#0F4761] text-white border-[#0F4761]' : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'}`}
+              >
+                <Eye className="w-3.5 h-3.5" /> {psicoOficialView ? 'Volver a Edición' : 'Vista Oficial MINEDUC'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPsicoOficialView(true);
+                  setTimeout(() => window.print(), 120);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#016098] hover:bg-[#014b78] text-white text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> Imprimir Formato Oficial
+              </button>
               <button type="button" onClick={() => downloadSecureFile(`/documentos/${id}/export/psicopedagogico/docx`, `Informe_Psicopedagogico_${id}.docx`)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-300 text-blue-800 text-xs font-semibold hover:bg-blue-50 cursor-pointer">
                 <Download className="w-3.5 h-3.5" /> Word (.DOCX)
               </button>
@@ -674,31 +697,46 @@ export const ExpedienteDetallePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-4 text-sm">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Motivo de Evaluación Psicopedagógica</label>
-              <select value={psicoState.motivo} onChange={(e) => setPsicoState({ ...psicoState, motivo: e.target.value })} className="w-full border rounded-lg px-3 py-2 bg-white">
-                <option value="INGRESO">Ingreso</option>
-                <option value="REEVALUACION">Reevaluación</option>
-                <option value="OTRO">Otro</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Fecha del Informe</label>
-              <input type="date" value={psicoState.fechaInforme} onChange={(e) => setPsicoState({ ...psicoState, fechaInforme: e.target.value })} className="w-full border rounded-lg px-3 py-2" />
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold mb-1">Instrumentos Aplicados (uno por línea)</label>
-              <textarea rows={3} value={psicoState.instrumentosTexto} onChange={(e) => setPsicoState({ ...psicoState, instrumentosTexto: e.target.value })} className="w-full border rounded-lg px-3 py-2" placeholder="Ej: Batería Psicopedagógica EVALÚA 4..." />
-            </div>
-            <div className="md:col-span-2">
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold">Antecedentes Relevantes sobre la Historia Escolar</label>
-                <PlantillaTextoPicker categoria="historiaEscolar" contexto={ctxTexto} currentValue={psicoState.historiaEscolar} onChange={(v) => setPsicoState({ ...psicoState, historiaEscolar: v })} />
+          {psicoOficialView ? (
+            <PsicoOficialPrint exp={exp} psicoState={psicoState} pautaState={pautaState} catalogos={catalogos} />
+          ) : (
+            <div className="no-print bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+              <div className="grid md:grid-cols-3 gap-4 text-sm">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Motivo de Evaluación Psicopedagógica</label>
+                  <select value={psicoState.motivo} onChange={(e) => setPsicoState({ ...psicoState, motivo: e.target.value })} className="w-full border rounded-lg px-3 py-2 bg-white">
+                    <option value="INGRESO">Ingreso</option>
+                    <option value="REEVALUACION">Reevaluación</option>
+                    <option value="OTRO">Otro</option>
+                  </select>
+                </div>
+                {psicoState.motivo === 'OTRO' && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Especificar otro motivo</label>
+                    <input
+                      value={psicoState.motivoOtroDetalle}
+                      onChange={(e) => setPsicoState({ ...psicoState, motivoOtroDetalle: e.target.value })}
+                      placeholder="Indique motivo..."
+                      className="w-full border rounded-lg px-3 py-2"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Fecha del Informe</label>
+                  <input type="date" value={psicoState.fechaInforme} onChange={(e) => setPsicoState({ ...psicoState, fechaInforme: e.target.value })} className="w-full border rounded-lg px-3 py-2" />
+                </div>
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-semibold mb-1">Instrumentos Aplicados (uno por línea)</label>
+                  <textarea rows={3} value={psicoState.instrumentosTexto} onChange={(e) => setPsicoState({ ...psicoState, instrumentosTexto: e.target.value })} className="w-full border rounded-lg px-3 py-2" placeholder="Ej: Batería Psicopedagógica EVALÚA 4..." />
+                </div>
+                <div className="md:col-span-3">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold">Antecedentes Relevantes sobre la Historia Escolar</label>
+                    <PlantillaTextoPicker categoria="historiaEscolar" contexto={ctxTexto} currentValue={psicoState.historiaEscolar} onChange={(v) => setPsicoState({ ...psicoState, historiaEscolar: v })} />
+                  </div>
+                  <textarea rows={3} value={psicoState.historiaEscolar} onChange={(e) => setPsicoState({ ...psicoState, historiaEscolar: e.target.value })} className="w-full border rounded-lg px-3 py-2" />
+                </div>
               </div>
-              <textarea rows={3} value={psicoState.historiaEscolar} onChange={(e) => setPsicoState({ ...psicoState, historiaEscolar: e.target.value })} className="w-full border rounded-lg px-3 py-2" />
-            </div>
-          </div>
 
           <div className="space-y-3 border-t pt-4">
             <h4 className="font-bold text-sm text-[#016098]">Análisis Cualitativo de Instrumentos Aplicados</h4>
@@ -801,13 +839,15 @@ export const ExpedienteDetallePage: React.FC = () => {
               </button>
             </div>
           )}
+            </div>
+          )}
         </div>
       )}
 
       {/* TAB 3: PAUTA DE OBSERVACIÓN PEDAGÓGICA (DOCENTE AULA REGULAR) */}
       {tab === 'pauta' && (
         <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b pb-4">
             <div>
               <h3 className="text-lg font-bold text-slate-900">Pauta de Evaluación y Observación Pedagógica (Docente Aula Regular)</h3>
               <p className="text-xs text-slate-500">
@@ -815,9 +855,20 @@ export const ExpedienteDetallePage: React.FC = () => {
                 {exp.informePsicopedagogico?.docenteAula && ` • Completada por: ${exp.informePsicopedagogico.docenteAula.nombreIdentidad}`}
               </p>
             </div>
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <span>Fecha aplicación:</span>
               <input type="date" value={pautaState.fechaPautaDocente} onChange={(e) => setPautaState({ ...pautaState, fechaPautaDocente: e.target.value })} className="border rounded-lg px-2.5 py-1.5" />
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('psico');
+                  setPsicoOficialView(true);
+                  setTimeout(() => window.print(), 150);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#016098] hover:bg-[#014b78] text-white font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> Imprimir Formato Oficial
+              </button>
             </div>
           </div>
 
@@ -885,8 +936,8 @@ export const ExpedienteDetallePage: React.FC = () => {
 
       {/* TAB 4: INFORME PARA LA FAMILIA 2026 */}
       {tab === 'familia' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+        <div className="space-y-4">
+          <div className="no-print bg-white rounded-xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900">Informe para la Familia 2026 (Formato Ministerial Obligatorio)</h3>
               <p className="text-xs text-slate-500">
@@ -897,6 +948,23 @@ export const ExpedienteDetallePage: React.FC = () => {
               <button onClick={prellenarFamilia} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold hover:bg-amber-100 cursor-pointer">
                 <Sparkles className="w-3.5 h-3.5" /> Pre-llenar desde Inf. Psicopedagógico
               </button>
+              <button
+                type="button"
+                onClick={() => setFamOficialView((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold cursor-pointer ${famOficialView ? 'bg-[#7C2D12] text-white border-[#7C2D12]' : 'bg-orange-50 border-orange-300 text-orange-900 hover:bg-orange-100'}`}
+              >
+                <Eye className="w-3.5 h-3.5" /> {famOficialView ? 'Volver a Edición' : 'Vista Oficial MINEDUC'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFamOficialView(true);
+                  setTimeout(() => window.print(), 120);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#016098] hover:bg-[#014b78] text-white text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> Imprimir Formato Oficial
+              </button>
               <button type="button" onClick={() => downloadSecureFile(`/documentos/${id}/export/familia/docx`, `Informe_Familia_${id}.docx`)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-300 text-blue-800 text-xs font-semibold hover:bg-blue-50 cursor-pointer">
                 <Download className="w-3.5 h-3.5" /> Word (.DOCX)
               </button>
@@ -905,6 +973,11 @@ export const ExpedienteDetallePage: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {famOficialView ? (
+            <FamiliaOficialPrint exp={exp} famState={famState} />
+          ) : (
+            <div className="no-print bg-white rounded-xl border border-slate-200 p-6 space-y-5">
 
           <div className="grid md:grid-cols-3 gap-3 text-sm">
             <div>
@@ -1002,159 +1075,14 @@ export const ExpedienteDetallePage: React.FC = () => {
               Marcar Informe Familia Completado
             </button>
           </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* TAB 5: MOTOR DINÁMICO 11 FORMULARIOS ÚNICOS DE REEVALUACIÓN (CIERRE DECRETO 170) */}
-      {tab === 'fu' && fuEsquema && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-xs font-bold">
-                {fuEsquema.meta.tipoNee} • {exp.codigoDiagnostico}
-              </span>
-              <h3 className="text-lg font-bold text-slate-900 mt-1">
-                Formulario Único de Reevaluación — {fuEsquema.meta.nombreOficialSinSiglas}
-              </h3>
-              <p className="text-xs text-slate-500">
-                {fuEsquema.meta.normativa} • Cada especialista guarda su sección de forma independiente sin sobreescribir a otros profesionales.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => downloadSecureFile(`/documentos/${id}/export/fu-reevaluacion/docx`, `FU_Reevaluacion_${id}.docx`)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-300 text-blue-800 text-xs font-semibold hover:bg-blue-50 cursor-pointer">
-                <Download className="w-3.5 h-3.5" /> FU .DOCX
-              </button>
-              <button type="button" onClick={() => downloadSecureFile(`/documentos/${id}/export/fu-reevaluacion/pdf`, `FU_Reevaluacion_${id}.pdf`)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-300 text-red-800 text-xs font-semibold hover:bg-red-50 cursor-pointer">
-                <Download className="w-3.5 h-3.5" /> FU .PDF con QR
-              </button>
-            </div>
-          </div>
-
-          {fuEsquema.secciones.map((sec) => {
-            const savedMeta = exp.formularioReevaluacion?.seccionesJson?.[sec.id];
-            const secValues = fuSecciones[sec.id] || {};
-            return (
-              <div key={sec.id} className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-2 border-b pb-3">
-                  <div>
-                    <h4 className="font-bold text-blue-900 text-sm">{sec.titulo}</h4>
-                    <p className="text-xs text-slate-500">{sec.descripcion}</p>
-                    <p className="text-[11px] text-indigo-700 mt-1">
-                      Especialidades sugeridas: {sec.especialidadesSugeridas.map((e) => LABEL_ESPECIALIDAD[e] || e).join(', ')}
-                    </p>
-                  </div>
-                  <div className="text-right text-[11px]">
-                    <span className={`px-2 py-0.5 rounded font-semibold ${savedMeta?.estado === 'COMPLETADO' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
-                      {savedMeta?.estado || 'PENDIENTE'}
-                    </span>
-                    {savedMeta?.updatedByName && (
-                      <p className="text-slate-400 mt-1">Último aporte: {savedMeta.updatedByName}</p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-3 text-sm">
-                  {sec.campos.map((campo) => {
-                    const val = secValues[campo.key];
-                    const updateField = (nextVal: unknown) =>
-                      setFuSecciones((prev) => ({
-                        ...prev,
-                        [sec.id]: { ...(prev[sec.id] || {}), [campo.key]: nextVal },
-                      }));
-
-                    return (
-                      <div key={campo.key}>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">{campo.label}</label>
-                        {campo.type === 'textarea' && (
-                          <textarea
-                            rows={3}
-                            value={String(val || '')}
-                            placeholder={campo.placeholder}
-                            onChange={(e) => updateField(e.target.value)}
-                            className="w-full border rounded-lg px-3 py-2 text-sm"
-                          />
-                        )}
-                        {campo.type === 'text' && (
-                          <input
-                            type="text"
-                            value={String(val || '')}
-                            onChange={(e) => updateField(e.target.value)}
-                            className="w-full border rounded-lg px-3 py-2 text-sm"
-                          />
-                        )}
-                        {campo.type === 'date' && (
-                          <input
-                            type="date"
-                            value={String(val || '')}
-                            onChange={(e) => updateField(e.target.value)}
-                            className="border rounded-lg px-3 py-2 text-sm"
-                          />
-                        )}
-                        {campo.type === 'select' && (
-                          <select
-                            value={String(val || '')}
-                            onChange={(e) => updateField(e.target.value)}
-                            className="w-full border rounded-lg px-3 py-2 text-sm bg-white"
-                          >
-                            <option value="">Seleccione una opción...</option>
-                            {campo.options?.map((o) => (
-                              <option key={o} value={o}>{o}</option>
-                            ))}
-                          </select>
-                        )}
-                        {campo.type === 'checkbox_group' && (
-                          <div className="flex flex-wrap gap-3">
-                            {campo.options?.map((opt) => {
-                              const arr = Array.isArray(val) ? (val as string[]) : [];
-                              const checked = arr.includes(opt);
-                              return (
-                                <label key={opt} className="inline-flex items-center gap-1.5 text-xs bg-slate-50 px-3 py-1.5 rounded-lg border cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={(e) =>
-                                      updateField(e.target.checked ? [...arr, opt] : arr.filter((x) => x !== opt))
-                                    }
-                                  />
-                                  {opt}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button onClick={() => saveFuSeccion(sec.id, 'BORRADOR')} className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-slate-700 cursor-pointer">
-                    Guardar Borrador Sección
-                  </button>
-                  <button onClick={() => saveFuSeccion(sec.id, 'COMPLETADO')} className="px-4 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer">
-                    Completar esta Sección
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-
-          <div className="bg-indigo-50 rounded-xl border border-indigo-200 p-5 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <strong className="text-indigo-950">Decisión Final de Cierre PIE:</strong>
-              <select value={fuDecision} onChange={(e) => setFuDecision(e.target.value)} className="border border-indigo-300 rounded-lg px-3 py-2 bg-white text-sm font-semibold">
-                <option value="PENDIENTE">Pendiente de resolución</option>
-                <option value="CONTINUA_PIE">Continúa en PIE próximo año</option>
-                <option value="EGRESA_PIE">Egresa del PIE (Objetivos logrados)</option>
-                <option value="CAMBIO_DIAGNOSTICO">Continúa con cambio de diagnóstico</option>
-              </select>
-              <span className="text-xs text-indigo-800">Estado FU: <strong>{fuEstado}</strong></span>
-            </div>
-            <button onClick={() => saveFuCierre('COMPLETADO')} className="px-5 py-2.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-bold cursor-pointer">
-              Finalizar y Cerrar FU Reevaluación
-            </button>
-          </div>
-        </div>
+      {/* TAB 5: MOTOR OFICIAL MINEDUC — 11 FORMULARIOS ÚNICOS DE REEVALUACIÓN (CIERRE DECRETO 170) */}
+      {tab === 'fu' && id && (
+        <FuOficialTab expedienteId={id} exp={exp} onReload={loadAll} showToast={showToast} />
       )}
 
       {/* TABS FASE 4: LEY TEA (PAEC/DEC) Y FUDEI MINEDUC */}

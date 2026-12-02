@@ -1,9 +1,10 @@
 import { Router } from 'express';
-import { DecisionCierrePIE, EstadoBloque, MotivoEvaluacion } from '@prisma/client';
+import { CodigoDiagnosticoD170, DecisionCierrePIE, EstadoBloque, MotivoEvaluacion } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, canAccessEstablecimiento, requireAuth } from '../lib/auth';
 import { generarCodigoVerificacion, registrarAuditoria } from '../lib/audit';
 import { getEsquemaFormularioUnico } from '../data/catalogosPie';
+import { FU_OFICIALES_DATA } from '../data/fuOficialesData';
 import { generarDocxFamilia, generarDocxFuReevaluacion, generarDocxPsicopedagogico } from '../services/exportDocx.service';
 import { generarPdfFamilia, generarPdfFuReevaluacion, generarPdfPsicopedagogico } from '../services/exportPdf.service';
 
@@ -20,6 +21,9 @@ async function fetchExpedienteCompleto(expedienteId: number) {
     include: {
       estudiante: true,
       establecimiento: true,
+      equipoAsignado: {
+        include: { usuario: true },
+      },
       informePsicopedagogico: {
         include: {
           especialista: true,
@@ -416,7 +420,7 @@ router.put('/:expedienteId/familia', async (req: AuthRequest, res) => {
   }
 });
 
-// 3A. Obtener esquema dinámico de los 11 FU de Reevaluación + datos actuales
+// 3A. Obtener esquema oficial y dinámico de los 11 FU de Reevaluación + datos actuales
 router.get('/:expedienteId/fu-reevaluacion/esquema', async (req: AuthRequest, res) => {
   try {
     const expedienteId = Number(req.params.expedienteId);
@@ -438,11 +442,182 @@ router.get('/:expedienteId/fu-reevaluacion/esquema', async (req: AuthRequest, re
       });
     }
 
-    const esquema = getEsquemaFormularioUnico(fu.tipoFormulario);
-    res.json({ formulario: fu, esquema });
+    const reqTipo = req.query.tipo ? String(req.query.tipo) : '';
+    const tipoActivo: CodigoDiagnosticoD170 =
+      reqTipo && reqTipo in FU_OFICIALES_DATA
+        ? (reqTipo as CodigoDiagnosticoD170)
+        : fu.tipoFormulario;
+
+    const seccionesJson = (fu.seccionesJson as Record<string, unknown>) || {};
+    const formulariosOficiales =
+      (seccionesJson.formulariosOficiales as Record<
+        string,
+        {
+          values?: Record<string, string>;
+          checkboxes?: Record<string, boolean>;
+          estado?: EstadoBloque;
+          decisionFinal?: DecisionCierrePIE;
+          updatedAt?: string;
+          updatedByName?: string;
+        }
+      >) || {};
+
+    const catalogoFus = (Object.keys(FU_OFICIALES_DATA) as CodigoDiagnosticoD170[]).map((codigo) => {
+      const s = FU_OFICIALES_DATA[codigo];
+      const saved = formulariosOficiales[codigo];
+      const tieneDatos = Boolean(
+        saved &&
+          ((saved.values && Object.values(saved.values).some((v) => String(v || '').trim() !== '')) ||
+            (saved.checkboxes && Object.values(saved.checkboxes).some(Boolean)))
+      );
+      return {
+        codigo,
+        tipoNee: s.tipoNee,
+        nombreCorto: s.nombreCorto,
+        tituloOficial: s.tituloOficial,
+        palette: s.palette,
+        esDiagnosticoExpediente: codigo === exp.codigoDiagnostico,
+        esPrincipalGuardado: codigo === fu!.tipoFormulario,
+        tieneDatos,
+        estado: saved?.estado || (codigo === fu!.tipoFormulario ? fu!.estado : 'PENDIENTE'),
+        updatedAt: saved?.updatedAt || null,
+      };
+    });
+
+    const esquema = getEsquemaFormularioUnico(tipoActivo);
+    const esquemaOficial = FU_OFICIALES_DATA[tipoActivo];
+    const savedActivo = formulariosOficiales[tipoActivo] || {};
+
+    res.json({
+      formulario: fu,
+      tipoActivo,
+      esquema,
+      esquemaOficial,
+      catalogoFus,
+      datosActivo: {
+        values: savedActivo.values || {},
+        checkboxes: savedActivo.checkboxes || {},
+        estado: savedActivo.estado || 'BORRADOR',
+        decisionFinal: savedActivo.decisionFinal || fu.decisionFinal,
+        updatedAt: savedActivo.updatedAt || null,
+        updatedByName: savedActivo.updatedByName || null,
+      },
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al obtener esquema de Formulario Único.' });
+  }
+});
+
+// 3A-bis. Guardar Formulario Único Oficial completo (flexible por tipoFormulario sin sobrescribir otros FU)
+router.put('/:expedienteId/fu-reevaluacion/oficial', async (req: AuthRequest, res) => {
+  try {
+    const expedienteId = Number(req.params.expedienteId);
+    const check = await getExpedienteAutorizado(expedienteId, req);
+    if (!check.ok) {
+      res.status(check.error).json({ error: check.message });
+      return;
+    }
+
+    const {
+      tipoFormulario,
+      values,
+      checkboxes,
+      estado,
+      decisionFinal,
+      establecerComoPrincipal,
+    } = req.body as {
+      tipoFormulario: CodigoDiagnosticoD170;
+      values?: Record<string, string>;
+      checkboxes?: Record<string, boolean>;
+      estado?: EstadoBloque;
+      decisionFinal?: DecisionCierrePIE;
+      establecerComoPrincipal?: boolean;
+    };
+
+    if (!tipoFormulario || !(tipoFormulario in FU_OFICIALES_DATA)) {
+      res.status(400).json({ error: 'Código de Formulario Único inválido.' });
+      return;
+    }
+
+    let fu = check.expediente.formularioReevaluacion;
+    if (!fu) {
+      fu = await prisma.formularioUnicoReevaluacion.create({
+        data: {
+          expedienteId,
+          codigoVerificacion: generarCodigoVerificacion('FUR'),
+          tipoFormulario,
+        },
+      });
+    }
+
+    const seccionesActuales = { ...((fu.seccionesJson as Record<string, unknown>) || {}) };
+    const formulariosOficiales = {
+      ...((seccionesActuales.formulariosOficiales as Record<string, unknown>) || {}),
+    };
+
+    const nextEstado = estado || 'BORRADOR';
+    formulariosOficiales[tipoFormulario] = {
+      values: values || {},
+      checkboxes: checkboxes || {},
+      estado: nextEstado,
+      decisionFinal: decisionFinal || fu.decisionFinal,
+      updatedAt: new Date().toISOString(),
+      updatedBy: req.user!.id,
+      updatedByName: req.user!.nombreIdentidad,
+    };
+    seccionesActuales.formulariosOficiales = formulariosOficiales;
+
+    const profsActuales = [
+      ...((fu.profesionalesJson as { usuarioId: number; nombre: string; especialidad: string; rut: string }[]) || []),
+    ];
+    if (!profsActuales.some((p) => p.usuarioId === req.user!.id)) {
+      profsActuales.push({
+        usuarioId: req.user!.id,
+        nombre: req.user!.nombreIdentidad,
+        especialidad: req.user!.especialidad,
+        rut: req.user!.rut,
+      });
+    }
+
+    const updated = await prisma.formularioUnicoReevaluacion.update({
+      where: { id: fu.id },
+      data: {
+        tipoFormulario: establecerComoPrincipal ? tipoFormulario : fu.tipoFormulario,
+        seccionesJson: seccionesActuales as object,
+        profesionalesJson: profsActuales as object,
+        estado: nextEstado === 'COMPLETADO' ? 'COMPLETADO' : fu.estado === 'PENDIENTE' ? 'BORRADOR' : fu.estado,
+        decisionFinal: decisionFinal || fu.decisionFinal,
+        fechaCierre: nextEstado === 'COMPLETADO' ? new Date() : fu.fechaCierre,
+        version: { increment: 1 },
+      },
+    });
+
+    if (nextEstado === 'COMPLETADO') {
+      const checklist = (check.expediente.checklistJson as Record<string, boolean>) || {};
+      await prisma.expedienteAnual.update({
+        where: { id: expedienteId },
+        data: {
+          checklistJson: { ...checklist, fuReevaluacion: true },
+          estadoProceso: decisionFinal === 'EGRESA_PIE' ? 'EGRESADO' : check.expediente.estadoProceso,
+        },
+      });
+    }
+
+    await registrarAuditoria({
+      expedienteId,
+      entidad: 'FormularioUnicoReevaluacion',
+      entidadId: updated.id,
+      seccion: `FU_OFICIAL_${tipoFormulario}`,
+      usuarioId: req.user!.id,
+      accion: 'GUARDAR',
+      resumenCambio: `Guardó Formulario Único Oficial ${tipoFormulario} (Estado: ${nextEstado})`,
+    });
+
+    res.json(updated);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al guardar Formulario Único Oficial.' });
   }
 });
 
@@ -596,6 +771,11 @@ router.get('/:expedienteId/export/:tipo/:formato', async (req: AuthRequest, res)
 
     const exp = check.expediente;
     const safeStudent = exp.estudiante.nombreIdentidad.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 40);
+    const reqCodigoFu = String(req.query.tipoFu || req.query.codigo || '');
+    const codigoFu =
+      reqCodigoFu && reqCodigoFu in FU_OFICIALES_DATA
+        ? (reqCodigoFu as CodigoDiagnosticoD170)
+        : exp.formularioReevaluacion?.tipoFormulario || exp.codigoDiagnostico;
 
     if (formato === 'docx') {
       let buffer: Buffer;
@@ -608,8 +788,8 @@ router.get('/:expedienteId/export/:tipo/:formato', async (req: AuthRequest, res)
         buffer = await generarDocxFamilia(exp);
         filename = `Informe_Para_La_Familia_2026_${safeStudent}.docx`;
       } else if (tipo === 'fu-reevaluacion') {
-        buffer = await generarDocxFuReevaluacion(exp);
-        filename = `FU_Reevaluacion_${exp.codigoDiagnostico}_2026_${safeStudent}.docx`;
+        buffer = await generarDocxFuReevaluacion(exp, codigoFu);
+        filename = `FU_Reevaluacion_${codigoFu}_2026_${safeStudent}.docx`;
       } else {
         res.status(400).json({ error: 'Tipo de documento inválido.' });
         return;
@@ -632,8 +812,8 @@ router.get('/:expedienteId/export/:tipo/:formato', async (req: AuthRequest, res)
         buffer = await generarPdfFamilia(exp);
         filename = `Informe_Para_La_Familia_2026_${safeStudent}.pdf`;
       } else if (tipo === 'fu-reevaluacion') {
-        buffer = await generarPdfFuReevaluacion(exp);
-        filename = `FU_Reevaluacion_${exp.codigoDiagnostico}_2026_${safeStudent}.pdf`;
+        buffer = await generarPdfFuReevaluacion(exp, codigoFu);
+        filename = `FU_Reevaluacion_${codigoFu}_2026_${safeStudent}.pdf`;
       } else {
         res.status(400).json({ error: 'Tipo de documento inválido.' });
         return;

@@ -5,6 +5,7 @@ import multer from 'multer';
 import XLSX from 'xlsx';
 import { CategoriaAdjunto, CodigoDiagnosticoD170, EspecialidadPIE, EstadoExpediente } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { loadFirmaDataUrl } from '../lib/assets';
 import { AuthRequest, canAccessEstablecimiento, normalizeRut, requireAuth, requireRoles } from '../lib/auth';
 import { generarCodigoVerificacion, registrarAuditoria } from '../lib/audit';
 import { DIAGNOSTICOS_D170 } from '../data/catalogosPie';
@@ -534,6 +535,7 @@ router.get('/:id', async (req: AuthRequest, res) => {
                 numeroRegistroMineduc: true,
                 email: true,
                 telefono: true,
+                firmaImagenArchivo: true,
               },
             },
           },
@@ -541,10 +543,30 @@ router.get('/:id', async (req: AuthRequest, res) => {
         informePsicopedagogico: {
           include: {
             especialista: {
-              select: { id: true, rut: true, nombreIdentidad: true, profesionTitulo: true, numeroRegistroMineduc: true },
+              select: {
+                id: true,
+                rut: true,
+                nombreIdentidad: true,
+                nombreSocial: true,
+                profesionTitulo: true,
+                numeroRegistroMineduc: true,
+                email: true,
+                telefono: true,
+                firmaImagenArchivo: true,
+              },
             },
             docenteAula: {
-              select: { id: true, rut: true, nombreIdentidad: true, profesionTitulo: true },
+              select: {
+                id: true,
+                rut: true,
+                nombreIdentidad: true,
+                nombreSocial: true,
+                profesionTitulo: true,
+                numeroRegistroMineduc: true,
+                email: true,
+                telefono: true,
+                firmaImagenArchivo: true,
+              },
             },
           },
         },
@@ -557,8 +579,10 @@ router.get('/:id', async (req: AuthRequest, res) => {
                 nombreIdentidad: true,
                 nombreSocial: true,
                 profesionTitulo: true,
+                numeroRegistroMineduc: true,
                 telefono: true,
                 email: true,
+                firmaImagenArchivo: true,
               },
             },
           },
@@ -592,7 +616,32 @@ router.get('/:id', async (req: AuthRequest, res) => {
       take: 40,
     });
 
-    res.json({ ...expediente, auditoria });
+    const attachFirma = <T extends { firmaImagenArchivo?: string | null } | null>(u: T) =>
+      u ? { ...u, firmaDataUrl: loadFirmaDataUrl(u.firmaImagenArchivo) } : null;
+
+    const enrichedExpediente = {
+      ...expediente,
+      equipoAsignado: expediente.equipoAsignado.map((eq) => ({
+        ...eq,
+        usuario: attachFirma(eq.usuario),
+      })),
+      informePsicopedagogico: expediente.informePsicopedagogico
+        ? {
+            ...expediente.informePsicopedagogico,
+            especialista: attachFirma(expediente.informePsicopedagogico.especialista),
+            docenteAula: attachFirma(expediente.informePsicopedagogico.docenteAula),
+          }
+        : null,
+      informeFamilia: expediente.informeFamilia
+        ? {
+            ...expediente.informeFamilia,
+            profesionalEntrega: attachFirma(expediente.informeFamilia.profesionalEntrega),
+          }
+        : null,
+      auditoria,
+    };
+
+    res.json(enrichedExpediente);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al obtener expediente.' });

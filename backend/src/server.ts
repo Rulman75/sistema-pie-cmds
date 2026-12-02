@@ -6,6 +6,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { prisma } from './lib/prisma';
+import { generateQrPng } from './lib/qrFooter';
 import authRoutes from './routes/auth.routes';
 import usuariosRoutes from './routes/usuarios.routes';
 import expedientesRoutes from './routes/expedientes.routes';
@@ -59,6 +60,24 @@ app.get('/api/health', async (_req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ status: 'error', message: 'Database unreachable' });
+  }
+});
+
+// Imagen PNG QR para vista oficial e impresión en navegador
+app.get('/api/verificar/:codigo/qr', async (req, res) => {
+  try {
+    const codigo = String(req.params.codigo || '').trim().toUpperCase();
+    if (!codigo || codigo.length > 64) {
+      res.status(400).end();
+      return;
+    }
+    const png = await generateQrPng(codigo, 140);
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(png);
+  } catch (err) {
+    console.error(err);
+    res.status(500).end();
   }
 });
 

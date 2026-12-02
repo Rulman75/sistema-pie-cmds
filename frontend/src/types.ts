@@ -103,3 +103,78 @@ export const LABEL_ROL: Record<string, string> = {
   DOCENTE_AULA: 'Docente de Aula Regular',
   DIRECCION: 'Dirección / UTP',
 };
+
+export interface FuCheckboxDef {
+  key: string;
+  label: string;
+  defaultChecked?: boolean;
+}
+
+export interface FuCellDef {
+  id: string;
+  widthPct: number;
+  rowSpan: number;
+  vMerge?: 'restart' | 'continue' | null;
+  fill: string | null;
+  bold: boolean;
+  align: 'left' | 'center' | 'right';
+  text: string;
+  kind: 'banner' | 'label' | 'input' | 'prompt_input' | 'checkbox_only' | 'prompt_checkbox';
+  checkboxes?: FuCheckboxDef[];
+  fieldKey?: string;
+  autoFill?: string;
+  placeholder?: string;
+  multiline?: boolean;
+}
+
+export interface FuTableDef {
+  tableIndex: number;
+  rows: FuCellDef[][];
+}
+
+export interface FuOficialSchema {
+  codigo: string;
+  tipoNee: 'NEET' | 'NEEP';
+  nombreCorto: string;
+  tituloOficial: string;
+  subtituloNormativo: string;
+  footerLegal: string;
+  intro: string[];
+  palette: { primary: string; secondary: string; tertiary: string };
+  tables: FuTableDef[];
+}
+
+export interface FuCatalogoItem {
+  codigo: string;
+  tipoNee: 'NEET' | 'NEEP';
+  nombreCorto: string;
+  tituloOficial: string;
+  palette: { primary: string; secondary: string; tertiary: string };
+  esDiagnosticoExpediente: boolean;
+  esPrincipalGuardado: boolean;
+  tieneDatos: boolean;
+  estado: string;
+  updatedAt?: string | null;
+}
+
+export function fmtDateCl(d?: string | Date | null): string {
+  if (!d) return '—';
+  const dt = typeof d === 'string' ? new Date(d) : d;
+  if (Number.isNaN(dt.getTime())) return '—';
+  return dt.toLocaleDateString('es-CL');
+}
+
+export function calcEdadCl(fechaNac?: string | Date | null): string {
+  if (!fechaNac) return '—';
+  const nac = typeof fechaNac === 'string' ? new Date(fechaNac) : fechaNac;
+  if (Number.isNaN(nac.getTime())) return '—';
+  const hoy = new Date();
+  let years = hoy.getFullYear() - nac.getFullYear();
+  let months = hoy.getMonth() - nac.getMonth();
+  if (hoy.getDate() < nac.getDate()) months -= 1;
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  return `${years} años, ${months} meses`;
+}
