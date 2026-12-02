@@ -91,6 +91,8 @@ export function resolveAutoFillValue(autoFillKey: string | undefined, ctx: AutoF
       return exp.establecimiento.rbd || exp.establecimiento.codigo || '';
     case 'expediente.anioEscolar':
       return String(exp.anioEscolar || '');
+    case 'expediente.anioCorto':
+      return String(exp.anioEscolar || '').slice(-2);
     case 'expediente.fechaEmisionDiagnostico':
       return exp.fechaEmisionDiagnostico ? fmtDateCl(exp.fechaEmisionDiagnostico) : '';
     case 'profesional.nombre':

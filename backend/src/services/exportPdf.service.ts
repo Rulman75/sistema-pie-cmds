@@ -35,13 +35,14 @@ interface PdfCellSpec {
   align?: 'left' | 'center' | 'right';
   minHeight?: number;
   firmaBuffer?: Buffer | null;
+  vMerge?: 'restart' | 'continue' | null;
 }
 
 function measureCellHeight(doc: PDFKit.PDFDocument, c: PdfCellSpec): number {
   const padY = 5;
   const padX = 5;
   const w = Math.max(20, c.width - padX * 2);
-  let h = padY * 2;
+  let h = padY * 2 + 2;
   const fs = c.fontSize ?? 8;
   doc.font(c.bold ? 'Helvetica-Bold' : c.italic ? 'Helvetica-Oblique' : 'Helvetica').fontSize(fs);
   if (c.text) {
@@ -59,19 +60,27 @@ function measureCellHeight(doc: PDFKit.PDFDocument, c: PdfCellSpec): number {
 
 function drawRowCells(doc: PDFKit.PDFDocument, cells: PdfCellSpec[]) {
   const rowH = Math.max(...cells.map((c) => measureCellHeight(doc, c)));
-  const bottomLimit = doc.page.height - doc.page.margins.bottom - 14;
+  const bottomLimit = doc.page.height - doc.page.margins.bottom - 26;
   if (doc.y + rowH > bottomLimit) {
     doc.addPage();
+    doc.y = doc.page.margins.top;
   }
   const startY = doc.y;
   let x = PAGE_LEFT;
 
   for (const c of cells) {
     if (c.fill) {
-      doc.rect(x, startY, c.width, rowH).fillAndStroke(c.fill, '#475569');
-    } else {
-      doc.rect(x, startY, c.width, rowH).strokeColor('#475569').lineWidth(0.6).stroke();
+      doc.rect(x, startY, c.width, rowH).fill(c.fill);
     }
+    doc.strokeColor('#475569').lineWidth(0.6);
+    if (c.vMerge !== 'continue') {
+      doc.moveTo(x, startY).lineTo(x + c.width, startY).stroke();
+    }
+    if (c.vMerge !== 'restart') {
+      doc.moveTo(x, startY + rowH).lineTo(x + c.width, startY + rowH).stroke();
+    }
+    doc.moveTo(x, startY).lineTo(x, startY + rowH).stroke();
+    doc.moveTo(x + c.width, startY).lineTo(x + c.width, startY + rowH).stroke();
 
     const padX = 5;
     let curY = startY + 5;
@@ -87,7 +96,7 @@ function drawRowCells(doc: PDFKit.PDFDocument, cells: PdfCellSpec[]) {
       curY += 34;
     }
 
-    if (c.text) {
+    if (c.text && c.vMerge !== 'continue') {
       doc
         .font(c.bold ? 'Helvetica-Bold' : c.italic ? 'Helvetica-Oblique' : 'Helvetica')
         .fontSize(fs)
@@ -96,7 +105,7 @@ function drawRowCells(doc: PDFKit.PDFDocument, cells: PdfCellSpec[]) {
       curY = doc.y + 2;
     }
 
-    if (c.subText) {
+    if (c.subText && c.vMerge !== 'continue') {
       doc
         .font('Helvetica')
         .fontSize(fs)
@@ -512,59 +521,49 @@ function renderFuCellText(
   savedValues: Record<string, string>,
   savedCheckboxes: Record<string, boolean>,
   ctx: AutoFillContext
-): { text: string; subText?: string; textColor?: string; bold: boolean; firmaBuffer?: Buffer | null } {
+): { text: string; textColor?: string; bold: boolean; firmaBuffer?: Buffer | null; hasInput: boolean } {
   const isDark = cell.fill === '4C94D8' || cell.fill === '9BBB59' || cell.fill === '92D050';
   const textColor = isDark ? '#FFFFFF' : '#111827';
 
   if (cell.vMerge === 'continue') {
-    return { text: '', textColor, bold: false };
+    return { text: '', textColor, bold: false, hasInput: false };
   }
-  if (cell.kind === 'banner') {
-    if (cell.autoFill === 'estudiante.rut') {
-      const rutVal = savedValues[cell.fieldKey || ''] || resolveAutoFillValue('estudiante.rut', ctx);
-      return { text: `${cell.text} ${rutVal}`.trim(), textColor, bold: true };
+
+  let firmaBuffer: Buffer | null = null;
+  let hasInput = false;
+  const renderedLines: string[] = [];
+
+  for (const line of cell.lines) {
+    const lineParts: string[] = [];
+    for (const tok of line) {
+      if (tok.t === 'text') {
+        lineParts.push(tok.v);
+      } else if (tok.t === 'cb') {
+        const checked = savedCheckboxes[tok.k] ?? Boolean(tok.defaultChecked);
+        lineParts.push(checked ? '[X]' : '[ ]');
+      } else if (tok.t === 'in') {
+        hasInput = true;
+        const val = savedValues[tok.k] || resolveAutoFillValue(tok.autoFill, ctx) || '';
+        lineParts.push(val || (tok.inline ? '________' : ' '));
+      } else if (tok.t === 'firma') {
+        hasInput = true;
+        firmaBuffer = loadFirmaBuffer(ctx.responsable.firmaArchivo);
+        lineParts.push(savedValues[tok.k] || ctx.responsable.nombre || ' ');
+      }
     }
-    if (cell.checkboxes && cell.checkboxes.length > 0) {
-      const cbs = cell.checkboxes.map((cb) => `${(savedCheckboxes[cb.key] ?? cb.defaultChecked) ? '[X]' : '[ ]'} ${cb.label}`).join('  ');
-      return { text: `${cell.text.split('☐')[0].trim()}  ${cbs}`.trim(), textColor, bold: true };
+    const lineText = lineParts.join('');
+    if (lineText.trim() || lineParts.length > 0) {
+      renderedLines.push(lineText);
     }
-    return { text: cell.text, textColor, bold: true };
   }
-  if (cell.kind === 'label') {
-    return { text: cell.text, textColor, bold: cell.bold };
-  }
-  if (cell.kind === 'input') {
-    if (cell.autoFill === 'profesional.firma') {
-      return {
-        text: savedValues[cell.fieldKey || ''] || ctx.responsable.nombre || ' ',
-        textColor,
-        bold: false,
-        firmaBuffer: loadFirmaBuffer(ctx.responsable.firmaArchivo),
-      };
-    }
-    const val = (cell.fieldKey && savedValues[cell.fieldKey]) || resolveAutoFillValue(cell.autoFill, ctx) || '';
-    return { text: val || ' ', textColor, bold: false };
-  }
-  if (cell.kind === 'prompt_input') {
-    const val = (cell.fieldKey && savedValues[cell.fieldKey]) || resolveAutoFillValue(cell.autoFill, ctx) || '';
-    return { text: cell.text, subText: val || undefined, textColor, bold: true };
-  }
-  // checkbox_only / prompt_checkbox
-  if (cell.checkboxes && cell.checkboxes.length > 0) {
-    const header = cell.text.split('☐')[0].trim();
-    const showHeader = header && cell.checkboxes.some((c) => c.label !== header);
-    const items = cell.checkboxes
-      .map((cb) => `${(savedCheckboxes[cb.key] ?? Boolean(cb.defaultChecked)) ? '[X]' : '[ ]'}${cb.label ? ` ${cb.label}` : ''}`)
-      .join('   ');
-    const detail = cell.kind === 'prompt_checkbox' && cell.fieldKey && savedValues[cell.fieldKey] ? `Detalle: ${savedValues[cell.fieldKey]}` : undefined;
-    return {
-      text: showHeader ? header : items,
-      subText: showHeader ? (detail ? `${items}\n${detail}` : items) : detail,
-      textColor,
-      bold: showHeader ? true : false,
-    };
-  }
-  return { text: cell.text, textColor, bold: cell.bold };
+
+  return {
+    text: renderedLines.join('\n') || ' ',
+    textColor,
+    bold: cell.bold && !hasInput,
+    firmaBuffer,
+    hasInput,
+  };
 }
 
 export function generarPdfFuReevaluacion(
@@ -611,14 +610,14 @@ export function generarPdfFuReevaluacion(
           return {
             width: ((cell.widthPct || 10) / totalPct) * FULL_WIDTH,
             text: rendered.text,
-            subText: rendered.subText,
             fill: cell.fill ? `#${cell.fill}` : null,
             textColor: rendered.textColor,
             bold: rendered.bold,
-            fontSize: 7.5,
+            fontSize: 7.4,
             align: cell.align,
             firmaBuffer: rendered.firmaBuffer,
-            minHeight: cell.kind === 'input' ? 17 : 15,
+            vMerge: cell.vMerge || null,
+            minHeight: rendered.hasInput ? 18 : 15,
           };
         });
         drawRowCells(doc, specs);

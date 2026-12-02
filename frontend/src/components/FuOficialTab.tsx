@@ -103,6 +103,8 @@ export const FuOficialTab: React.FC<FuOficialTabProps> = ({ expedienteId, exp, o
         return exp.establecimiento.rbd || exp.establecimiento.codigo || '';
       case 'expediente.anioEscolar':
         return String(exp.anioEscolar || '');
+      case 'expediente.anioCorto':
+        return String(exp.anioEscolar || '').slice(-2);
       case 'expediente.fechaEmisionDiagnostico':
         return exp.fechaEmisionDiagnostico ? fmtDateCl(exp.fechaEmisionDiagnostico) : '';
       case 'profesional.nombre':
@@ -178,20 +180,19 @@ export const FuOficialTab: React.FC<FuOficialTabProps> = ({ expedienteId, exp, o
     if (!esquema) return;
     setSaving(true);
     try {
-      // Materialize auto-filled fields alongside user edits so DB has complete snapshot
       const snapshotValues = { ...values };
       const snapshotChecks = { ...checkboxes };
       for (const tbl of esquema.tables) {
         for (const row of tbl.rows) {
           for (const cell of row) {
-            if (cell.fieldKey && (snapshotValues[cell.fieldKey] === undefined || snapshotValues[cell.fieldKey] === '')) {
-              const auto = resolveAutoFill(cell.autoFill);
-              if (auto) snapshotValues[cell.fieldKey] = auto;
-            }
-            if (cell.checkboxes) {
-              for (const cb of cell.checkboxes) {
-                if (snapshotChecks[cb.key] === undefined && cb.defaultChecked) {
-                  snapshotChecks[cb.key] = true;
+            for (const line of cell.lines) {
+              for (const tok of line) {
+                if ((tok.t === 'in' || tok.t === 'firma') && (snapshotValues[tok.k] === undefined || snapshotValues[tok.k] === '')) {
+                  const auto = resolveAutoFill(tok.autoFill);
+                  if (auto) snapshotValues[tok.k] = auto;
+                }
+                if (tok.t === 'cb' && snapshotChecks[tok.k] === undefined && tok.defaultChecked) {
+                  snapshotChecks[tok.k] = true;
                 }
               }
             }
@@ -227,12 +228,11 @@ export const FuOficialTab: React.FC<FuOficialTabProps> = ({ expedienteId, exp, o
     exp.equipoAsignado?.[0]?.usuario?.firmaDataUrl ||
     null;
 
-  const getCellDisplayVal = (cell: FuCellDef): string => {
-    if (!cell.fieldKey) return '';
-    if (values[cell.fieldKey] !== undefined && values[cell.fieldKey] !== '') {
-      return values[cell.fieldKey];
+  const getTokenVal = (key: string, autoFill?: string): string => {
+    if (values[key] !== undefined && values[key] !== '') {
+      return values[key];
     }
-    return resolveAutoFill(cell.autoFill);
+    return resolveAutoFill(autoFill);
   };
 
   const renderCellContent = (cell: FuCellDef) => {
@@ -240,187 +240,123 @@ export const FuOficialTab: React.FC<FuOficialTabProps> = ({ expedienteId, exp, o
     const cbChecked = (cbKey: string, def?: boolean) =>
       checkboxes[cbKey] !== undefined ? checkboxes[cbKey] : Boolean(def);
 
-    if (cell.kind === 'banner') {
-      if (cell.autoFill === 'estudiante.rut' && cell.fieldKey) {
-        const val = getCellDisplayVal(cell);
-        return (
-          <div className="flex items-center gap-1.5 font-bold">
-            <span className="shrink-0">{cell.text}</span>
-            <input
-              type="text"
-              value={val}
-              onChange={(e) => setFieldValue(cell.fieldKey!, e.target.value)}
-              className="print:hidden bg-white/85 text-slate-900 px-1.5 py-0.5 rounded border border-slate-300 text-[10px] w-28 font-semibold"
-            />
-            <span className="hidden print:inline font-bold">{val}</span>
-          </div>
-        );
-      }
-      if (cell.checkboxes && cell.checkboxes.length > 0) {
-        const baseText = cell.text.split('☐')[0].trim();
-        return (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-bold">
-            <span>{baseText}</span>
-            {cell.checkboxes.map((cb) => {
-              const chk = cbChecked(cb.key, cb.defaultChecked);
+    if (!cell.lines || cell.lines.length === 0) {
+      return <div className="min-h-[12px]" />;
+    }
+
+    return (
+      <div className={`space-y-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+        {cell.lines.map((line, li) => {
+          // Single signature token
+          if (line.length === 1 && line[0].t === 'firma') {
+            const tok = line[0];
+            const val = getTokenVal(tok.k, tok.autoFill);
+            return (
+              <div key={li} className="text-center py-0.5">
+                {espFirmaUrl ? (
+                  <img src={espFirmaUrl} alt="Firma profesional" className="h-9 mx-auto object-contain mb-0.5" />
+                ) : (
+                  <div className="h-4" />
+                )}
+                <input
+                  type="text"
+                  value={val}
+                  onChange={(e) => setFieldValue(tok.k, e.target.value)}
+                  placeholder="Nombre / Firma"
+                  className="print:hidden w-full text-center text-[10px] bg-blue-50/40 border border-dashed border-slate-300 rounded px-1 py-0.5"
+                />
+                <span className="hidden print:block text-[9.5px] font-semibold">{val || '________________'}</span>
+              </div>
+            );
+          }
+
+          // Single full-width input/textarea on its own line
+          if (line.length === 1 && line[0].t === 'in' && !line[0].inline) {
+            const tok = line[0];
+            const val = getTokenVal(tok.k, tok.autoFill);
+            if (tok.multiline) {
               return (
-                <label key={cb.key} className="inline-flex items-center gap-1 cursor-pointer">
-                  <span className="hidden print:inline font-bold">{chk ? '☑' : '☐'}</span>
-                  <input
-                    type="checkbox"
-                    checked={chk}
-                    onChange={() => toggleCheckbox(cb.key, chk)}
-                    className="print:hidden cursor-pointer accent-slate-800"
+                <div key={li}>
+                  <textarea
+                    rows={2}
+                    value={val}
+                    placeholder={tok.hint || 'Escribir aquí...'}
+                    onChange={(e) => setFieldValue(tok.k, e.target.value)}
+                    className="print:hidden w-full text-[10.5px] text-slate-900 bg-blue-50/25 hover:bg-blue-50/50 focus:bg-white border border-slate-200 focus:border-blue-500 rounded px-1.5 py-1 resize-y leading-snug"
                   />
-                  <span>{cb.label}</span>
-                </label>
+                  <div className="hidden print:block whitespace-pre-wrap min-h-[14px] text-[10px]">
+                    {val}
+                  </div>
+                </div>
               );
-            })}
-          </div>
-        );
-      }
-      return (
-        <div className={`font-bold ${isDark ? 'text-white text-[11px]' : 'text-slate-900 text-[10.5px]'} whitespace-pre-line`}>
-          {cell.text}
-        </div>
-      );
-    }
+            }
+            return (
+              <div key={li}>
+                <input
+                  type="text"
+                  value={val}
+                  placeholder={tok.hint || ''}
+                  onChange={(e) => setFieldValue(tok.k, e.target.value)}
+                  className="print:hidden w-full text-[10.5px] text-slate-900 bg-blue-50/25 hover:bg-blue-50/50 focus:bg-white border border-slate-200 focus:border-blue-500 rounded px-1.5 py-0.5 font-medium"
+                />
+                <div className="hidden print:block text-[10px] min-h-[14px]">{val}</div>
+              </div>
+            );
+          }
 
-    if (cell.kind === 'label') {
-      return (
-        <div className={`${cell.bold ? 'font-bold' : 'font-medium'} text-slate-800 whitespace-pre-line`}>
-          {cell.text}
-        </div>
-      );
-    }
-
-    if (cell.kind === 'input' && cell.fieldKey) {
-      const val = getCellDisplayVal(cell);
-      if (cell.autoFill === 'profesional.firma') {
-        return (
-          <div className="text-center py-0.5">
-            {espFirmaUrl ? (
-              <img src={espFirmaUrl} alt="Firma profesional" className="h-9 mx-auto object-contain mb-0.5" />
-            ) : (
-              <div className="h-5" />
-            )}
-            <input
-              type="text"
-              value={val}
-              onChange={(e) => setFieldValue(cell.fieldKey!, e.target.value)}
-              placeholder="Nombre / Firma"
-              className="print:hidden w-full text-center text-[10px] bg-blue-50/40 border border-dashed border-slate-300 rounded px-1 py-0.5"
-            />
-            <span className="hidden print:block text-[9.5px] font-semibold">{val || '________________'}</span>
-          </div>
-        );
-      }
-
-      if (cell.multiline) {
-        return (
-          <>
-            <textarea
-              rows={2}
-              value={val}
-              placeholder={cell.placeholder || 'Escribir aquí...'}
-              onChange={(e) => setFieldValue(cell.fieldKey!, e.target.value)}
-              className="print:hidden w-full text-[10.5px] bg-blue-50/25 hover:bg-blue-50/50 focus:bg-white border border-slate-200 focus:border-blue-500 rounded px-1.5 py-1 resize-y leading-snug"
-            />
-            <div className="hidden print:block whitespace-pre-wrap min-h-[16px] text-[10px]">
-              {val}
+          // Inline flow preserving exact document order of text, checkboxes, and inline inputs!
+          return (
+            <div key={li} className="leading-relaxed break-words">
+              {line.map((tok, ti) => {
+                if (tok.t === 'text') {
+                  return (
+                    <span
+                      key={ti}
+                      className={`${cell.bold ? 'font-bold' : ''} ${isDark ? 'text-white text-[11px]' : 'text-slate-900'} whitespace-pre-wrap`}
+                    >
+                      {tok.v}
+                    </span>
+                  );
+                }
+                if (tok.t === 'cb') {
+                  const chk = cbChecked(tok.k, tok.defaultChecked);
+                  return (
+                    <span key={ti} className="inline-flex items-center align-middle mx-0.5">
+                      <span className="hidden print:inline font-bold text-[11px]">{chk ? '☑' : '☐'}</span>
+                      <input
+                        type="checkbox"
+                        checked={chk}
+                        onChange={() => toggleCheckbox(tok.k, chk)}
+                        className="print:hidden cursor-pointer accent-slate-800 w-3.5 h-3.5 align-middle"
+                      />
+                    </span>
+                  );
+                }
+                if (tok.t === 'in') {
+                  const val = getTokenVal(tok.k, tok.autoFill);
+                  const wClass = tok.autoFill === 'expediente.anioCorto' ? 'w-10 text-center' : 'w-32 sm:w-40';
+                  return (
+                    <span key={ti} className="inline-block align-middle mx-0.5">
+                      <input
+                        type="text"
+                        value={val}
+                        placeholder={tok.hint || ''}
+                        onChange={(e) => setFieldValue(tok.k, e.target.value)}
+                        className={`print:hidden ${wClass} text-[10px] text-slate-900 bg-white/90 border border-slate-300 focus:border-blue-500 rounded px-1.5 py-0.5 font-semibold`}
+                      />
+                      <span className="hidden print:inline font-semibold underline decoration-dotted">
+                        {val || '________'}
+                      </span>
+                    </span>
+                  );
+                }
+                return null;
+              })}
             </div>
-          </>
-        );
-      }
-
-      return (
-        <>
-          <input
-            type="text"
-            value={val}
-            placeholder={cell.placeholder || ''}
-            onChange={(e) => setFieldValue(cell.fieldKey!, e.target.value)}
-            className="print:hidden w-full text-[10.5px] bg-blue-50/25 hover:bg-blue-50/50 focus:bg-white border border-slate-200 focus:border-blue-500 rounded px-1.5 py-0.5 font-medium"
-          />
-          <div className="hidden print:block text-[10px] min-h-[14px]">{val}</div>
-        </>
-      );
-    }
-
-    if (cell.kind === 'prompt_input' && cell.fieldKey) {
-      const val = getCellDisplayVal(cell);
-      return (
-        <div className="space-y-1">
-          <div className="font-semibold text-slate-800 whitespace-pre-line">{cell.text}</div>
-          {cell.multiline ? (
-            <>
-              <textarea
-                rows={2}
-                value={val}
-                placeholder={cell.placeholder || 'Completar...'}
-                onChange={(e) => setFieldValue(cell.fieldKey!, e.target.value)}
-                className="print:hidden w-full text-[10.5px] bg-blue-50/25 focus:bg-white border border-slate-200 focus:border-blue-500 rounded px-1.5 py-1 resize-y"
-              />
-              <div className="hidden print:block whitespace-pre-wrap text-[10px] pl-1">{val}</div>
-            </>
-          ) : (
-            <>
-              <input
-                type="text"
-                value={val}
-                placeholder={cell.placeholder || 'Completar...'}
-                onChange={(e) => setFieldValue(cell.fieldKey!, e.target.value)}
-                className="print:hidden w-full text-[10.5px] bg-blue-50/25 focus:bg-white border border-slate-200 focus:border-blue-500 rounded px-1.5 py-0.5"
-              />
-              <div className="hidden print:block text-[10px] pl-1 font-medium">{val}</div>
-            </>
-          )}
-        </div>
-      );
-    }
-
-    if (cell.checkboxes && cell.checkboxes.length > 0) {
-      const header = cell.text.split('☐')[0].trim();
-      const showHeader = Boolean(header && cell.checkboxes.some((c) => c.label !== header));
-      const detailVal = cell.fieldKey ? getCellDisplayVal(cell) : '';
-
-      return (
-        <div className="space-y-1">
-          {showHeader && <div className="font-semibold text-slate-800">{header}</div>}
-          <div className={`flex flex-wrap gap-x-3 gap-y-1 ${cell.align === 'center' || (cell.checkboxes.length === 1 && !cell.checkboxes[0].label) ? 'justify-center' : ''}`}>
-            {cell.checkboxes.map((cb) => {
-              const chk = cbChecked(cb.key, cb.defaultChecked);
-              return (
-                <label key={cb.key} className="inline-flex items-center gap-1 cursor-pointer select-none">
-                  <span className="hidden print:inline font-bold text-[11px]">{chk ? '☑' : '☐'}</span>
-                  <input
-                    type="checkbox"
-                    checked={chk}
-                    onChange={() => toggleCheckbox(cb.key, chk)}
-                    className="print:hidden cursor-pointer accent-slate-800 w-3.5 h-3.5"
-                  />
-                  {cb.label && <span>{cb.label}</span>}
-                </label>
-              );
-            })}
-          </div>
-          {cell.kind === 'prompt_checkbox' && cell.fieldKey && (
-            <>
-              <input
-                type="text"
-                value={detailVal}
-                placeholder={cell.placeholder || 'Especificar detalle...'}
-                onChange={(e) => setFieldValue(cell.fieldKey!, e.target.value)}
-                className="print:hidden w-full text-[10px] bg-blue-50/25 focus:bg-white border border-slate-200 focus:border-blue-500 rounded px-1.5 py-0.5 mt-0.5"
-              />
-              {detailVal && <div className="hidden print:block text-[9.5px] italic">Detalle: {detailVal}</div>}
-            </>
-          )}
-        </div>
-      );
-    }
-
-    return <div className="whitespace-pre-line">{cell.text}</div>;
+          );
+        })}
+      </div>
+    );
   };
 
   if (loading && !esquema) {
@@ -516,7 +452,6 @@ export const FuOficialTab: React.FC<FuOficialTabProps> = ({ expedienteId, exp, o
           </div>
         </div>
 
-        {/* Decisión de Cierre y Principal */}
         <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-100 text-xs">
           <div className="flex flex-wrap items-center gap-3">
             <FileCheck2 className="w-4 h-4 text-indigo-700" />
@@ -544,10 +479,9 @@ export const FuOficialTab: React.FC<FuOficialTabProps> = ({ expedienteId, exp, o
         </div>
       </div>
 
-      {/* DOCUMENTO OFICIAL MINEDUC (EXACTO EN PANTALLA E IMPRESIÓN) */}
+      {/* DOCUMENTO OFICIAL MINEDUC (EXACTO EN PANTALLA E IMPRESIÓN CON COLGROUP + COLSPAN) */}
       {esquema && (
-        <div className="official-sheet bg-white border border-slate-300 rounded-xl p-5 md:p-7 text-[10.5px] leading-snug text-slate-900 shadow-xs space-y-3">
-          {/* Encabezado Ministerial */}
+        <div className="official-sheet bg-white border border-slate-300 rounded-xl p-5 md:p-7 text-[10.5px] leading-snug text-slate-900 shadow-xs space-y-3 overflow-x-auto">
           <div
             className="flex items-center justify-between gap-4 pb-2.5 border-b-2"
             style={{ borderColor: esquema.palette.primary }}
@@ -573,9 +507,13 @@ export const FuOficialTab: React.FC<FuOficialTabProps> = ({ expedienteId, exp, o
             </p>
           ))}
 
-          {/* Renderizado tabular exacto desde FU_OFICIALES_DATA */}
           {esquema.tables.map((tbl) => (
             <table key={tbl.tableIndex} className="w-full border-collapse border border-slate-700 text-[10px] table-fixed">
+              <colgroup>
+                {tbl.gridWidthsPct.map((w, gi) => (
+                  <col key={gi} style={{ width: `${w}%` }} />
+                ))}
+              </colgroup>
               <tbody>
                 {tbl.rows.map((row, ri) => (
                   <tr key={ri}>
@@ -584,9 +522,9 @@ export const FuOficialTab: React.FC<FuOficialTabProps> = ({ expedienteId, exp, o
                       return (
                         <td
                           key={cell.id}
+                          colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}
                           rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined}
                           style={{
-                            width: `${cell.widthPct}%`,
                             backgroundColor: cell.fill ? `#${cell.fill}` : undefined,
                           }}
                           className={`border border-slate-700 px-1.5 py-1 align-top ${
@@ -603,12 +541,10 @@ export const FuOficialTab: React.FC<FuOficialTabProps> = ({ expedienteId, exp, o
             </table>
           ))}
 
-          {/* Pie legal confidencialidad */}
           <p className="text-center font-bold text-[9.5px] uppercase text-slate-600 pt-2">
             {esquema.footerLegal}
           </p>
 
-          {/* Código QR de Validación CMDS AL PIE DEL DOCUMENTO */}
           <QrFooterPrint
             codigo={codigoVerif}
             detalle={`Formulario Único Oficial (${tipoActivo}) — ${exp.estudiante.nombreIdentidad}`}

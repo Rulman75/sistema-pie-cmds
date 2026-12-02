@@ -104,31 +104,28 @@ export const LABEL_ROL: Record<string, string> = {
   DIRECCION: 'Dirección / UTP',
 };
 
-export interface FuCheckboxDef {
-  key: string;
-  label: string;
-  defaultChecked?: boolean;
-}
+export type FuToken =
+  | { t: 'text'; v: string }
+  | { t: 'cb'; k: string; defaultChecked?: boolean }
+  | { t: 'in'; k: string; hint?: string; autoFill?: string; multiline?: boolean; inline?: boolean }
+  | { t: 'firma'; k: string; autoFill?: string };
 
 export interface FuCellDef {
   id: string;
-  widthPct: number;
+  colStart: number;
+  colSpan: number;
   rowSpan: number;
+  widthPct: number;
   vMerge?: 'restart' | 'continue' | null;
   fill: string | null;
   bold: boolean;
   align: 'left' | 'center' | 'right';
-  text: string;
-  kind: 'banner' | 'label' | 'input' | 'prompt_input' | 'checkbox_only' | 'prompt_checkbox';
-  checkboxes?: FuCheckboxDef[];
-  fieldKey?: string;
-  autoFill?: string;
-  placeholder?: string;
-  multiline?: boolean;
+  lines: FuToken[][];
 }
 
 export interface FuTableDef {
   tableIndex: number;
+  gridWidthsPct: number[];
   rows: FuCellDef[][];
 }
 

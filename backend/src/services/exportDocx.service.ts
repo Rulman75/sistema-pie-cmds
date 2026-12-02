@@ -36,6 +36,7 @@ function makeCell(
   paragraphs: Paragraph[],
   opts?: {
     widthPct?: number;
+    columnSpan?: number;
     fill?: string | null;
     vMerge?: 'restart' | 'continue';
     margins?: number;
@@ -44,6 +45,7 @@ function makeCell(
   const m = opts?.margins ?? 70;
   return new TableCell({
     width: opts?.widthPct ? { size: opts.widthPct, type: WidthType.PERCENTAGE } : undefined,
+    columnSpan: opts?.columnSpan && opts.columnSpan > 1 ? opts.columnSpan : undefined,
     shading: opts?.fill ? { type: ShadingType.CLEAR, color: 'auto', fill: opts.fill } : undefined,
     verticalMerge:
       opts?.vMerge === 'restart'
@@ -720,7 +722,6 @@ function renderFuCellParagraphs(
   savedCheckboxes: Record<string, boolean>,
   ctx: AutoFillContext
 ): Paragraph[] {
-  const out: Paragraph[] = [];
   const isDarkBanner = cell.fill === '4C94D8' || cell.fill === '9BBB59' || cell.fill === '92D050';
   const textColor = isDarkBanner ? 'FFFFFF' : '111827';
   const align =
@@ -730,64 +731,66 @@ function renderFuCellParagraphs(
       ? AlignmentType.RIGHT
       : AlignmentType.LEFT;
 
-  if (cell.kind === 'banner') {
-    if (cell.autoFill === 'estudiante.rut') {
-      const rutVal = savedValues[cell.fieldKey || ''] || resolveAutoFillValue('estudiante.rut', ctx);
-      out.push(pText(`${cell.text} ${rutVal}`.trim(), { bold: true, size: 17, color: textColor, align }));
-    } else if (cell.checkboxes && cell.checkboxes.length > 0) {
-      const checksTxt = cell.checkboxes
-        .map((cb) => `${(savedCheckboxes[cb.key] ?? cb.defaultChecked) ? '☑' : '☐'} ${cb.label}`)
-        .join('   ');
-      const cleanBase = cell.text.split('☐')[0].trim();
-      out.push(pText(`${cleanBase}  ${checksTxt}`.trim(), { bold: true, size: 17, color: textColor, align }));
-    } else {
-      out.push(pText(cell.text, { bold: true, size: isDarkBanner ? 19 : 17, color: textColor, align }));
+  const out: Paragraph[] = [];
+  for (const line of cell.lines) {
+    if (line.length === 1 && line[0].t === 'firma') {
+      const fTok = line[0];
+      out.push(
+        ...firmaParagraphs(
+          ctx.responsable.firmaArchivo,
+          savedValues[fTok.k] || ctx.responsable.nombre,
+          ctx.responsable.registro ?? undefined
+        )
+      );
+      continue;
     }
-    return out;
-  }
 
-  if (cell.kind === 'label') {
-    out.push(pText(cell.text, { bold: cell.bold, size: 16, color: '1F2937', align }));
-    return out;
-  }
-
-  if (cell.kind === 'input') {
-    if (cell.autoFill === 'profesional.firma') {
-      return firmaParagraphs(ctx.responsable.firmaArchivo, savedValues[cell.fieldKey || ''] || ctx.responsable.nombre, ctx.responsable.registro);
+    const runs: TextRun[] = [];
+    for (const tok of line) {
+      if (tok.t === 'text') {
+        runs.push(
+          new TextRun({
+            text: tok.v,
+            bold: cell.bold,
+            size: isDarkBanner ? 18 : 16,
+            color: textColor,
+            font: 'Calibri',
+          })
+        );
+      } else if (tok.t === 'cb') {
+        const checked = savedCheckboxes[tok.k] ?? Boolean(tok.defaultChecked);
+        runs.push(
+          new TextRun({
+            text: checked ? '☑' : '☐',
+            bold: true,
+            size: 18,
+            color: isDarkBanner ? 'FFFFFF' : '0F172A',
+            font: 'Calibri',
+          })
+        );
+      } else if (tok.t === 'in') {
+        const val = savedValues[tok.k] || resolveAutoFillValue(tok.autoFill, ctx) || '';
+        runs.push(
+          new TextRun({
+            text: val || (tok.inline ? '________' : ' '),
+            bold: false,
+            size: 16,
+            color: isDarkBanner ? 'FFFFFF' : '111827',
+            font: 'Calibri',
+          })
+        );
+      }
     }
-    const val = (cell.fieldKey && savedValues[cell.fieldKey]) || resolveAutoFillValue(cell.autoFill, ctx) || '';
-    out.push(pText(val || ' ', { size: 17, color: '111827', align }));
-    return out;
-  }
-
-  if (cell.kind === 'prompt_input') {
-    const val = (cell.fieldKey && savedValues[cell.fieldKey]) || resolveAutoFillValue(cell.autoFill, ctx) || '';
-    out.push(pText(cell.text, { bold: true, size: 16, color: '1E293B', align }));
-    if (val) {
-      out.push(pText(val, { size: 17, color: '111827', spaceBefore: 30 }));
+    if (runs.length > 0) {
+      out.push(
+        new Paragraph({
+          alignment: align,
+          spacing: { before: 15, after: 15 },
+          children: runs,
+        })
+      );
     }
-    return out;
   }
-
-  // checkbox_only or prompt_checkbox
-  if (cell.checkboxes && cell.checkboxes.length > 0) {
-    const headerLine = cell.text.split('☐')[0].trim();
-    if (headerLine && cell.checkboxes.some((c) => c.label !== headerLine)) {
-      out.push(pText(headerLine, { bold: true, size: 16, color: '1E293B' }));
-    }
-    const items = cell.checkboxes.map((cb) => {
-      const checked = savedCheckboxes[cb.key] ?? Boolean(cb.defaultChecked);
-      return `${checked ? '☑' : '☐'}${cb.label ? ` ${cb.label}` : ''}`;
-    });
-    // Pack into lines neatly
-    out.push(pText(items.join('    '), { size: 16, color: '111827', align }));
-    if (cell.kind === 'prompt_checkbox' && cell.fieldKey && savedValues[cell.fieldKey]) {
-      out.push(pText(`Detalle: ${savedValues[cell.fieldKey]}`, { italic: true, size: 16, color: '1E293B', spaceBefore: 20 }));
-    }
-    return out;
-  }
-
-  out.push(pText(cell.text, { size: 16 }));
   return out;
 }
 
@@ -856,6 +859,7 @@ export async function generarDocxFuReevaluacion(
   }
 
   for (const tbl of esquema.tables) {
+    const colWidthsDxa = tbl.gridWidthsPct.map((p) => Math.max(80, Math.round((p / 100) * 10200)));
     const docRows = tbl.rows.map(
       (row) =>
         new TableRow({
@@ -864,6 +868,7 @@ export async function generarDocxFuReevaluacion(
               cell.vMerge === 'continue' ? [] : renderFuCellParagraphs(cell, savedValues, savedCheckboxes, ctx),
               {
                 widthPct: cell.widthPct,
+                columnSpan: cell.colSpan,
                 fill: cell.fill,
                 vMerge: cell.vMerge || undefined,
                 margins: 55,
@@ -876,6 +881,7 @@ export async function generarDocxFuReevaluacion(
     children.push(
       new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
+        columnWidths: colWidthsDxa,
         rows: docRows,
       })
     );
